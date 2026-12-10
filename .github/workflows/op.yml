@@ -111,11 +111,11 @@ jobs:
         with:
           path: |
             openwrt/staging_dir
-          key: ${{ env.REPO_BRANCH }}-toolchain-cache
+          key: ${{ env.REPO_BRANCH }}-arm-meson8b-cache
           restore-keys: |
-            ${{ env.REPO_BRANCH }}-toolchain-cache
+            ${{ env.REPO_BRANCH }}-arm-meson8b-cache
 
-      - name: patch修补与feeds更新
+      - name: feeds更新与兼容补丁
         run: |
           sed -i 's#https://git\.openwrt\.org/feed#https://github.com/openwrt#g; s#https://git\.openwrt\.org/project#https://github.com/openwrt#g' openwrt/feeds.conf.default
           cd openwrt
@@ -124,17 +124,6 @@ jobs:
           cd ..
           [ -e patch/firewall4 ] && cp -rf patch/firewall4/*.patch openwrt || true
           [ -e patch/luci ] && cp -rf patch/luci/*.patch openwrt/feeds/luci || true
-          [ -e patch/openssl/quic ] && cp -rf patch/openssl/quic/*.patch openwrt/package/libs/openssl/patches || true
-
-      - name: 添加玩客云及WS1508开源靶点
-        run: |
-          git clone --depth=1 -b openwrt-24.10 --filter=blob:none --sparse https://github.com/immortalwrt/immortalwrt tmp_immortal
-          cd tmp_immortal && git sparse-checkout set target/linux/meson
-          if [ -d target/linux/meson ]; then
-            rm -rf ../openwrt/target/linux/meson
-            mv -f target/linux/meson ../openwrt/target/linux/meson
-          fi
-          cd .. && rm -rf tmp_immortal
 
       - name: 加载自定义脚本
         run: |
@@ -142,10 +131,10 @@ jobs:
           cd openwrt
           $GITHUB_WORKSPACE/$DIY_P1_SH
 
-      - name: 加载自定义配置
+      - name: 加载自定义配置并校验S805架构
         run: |
           [ -e files ] && cp -rf files openwrt/files
-          cat <<EOF >>openwrt/.config
+          cat <<EOF >openwrt/.config
           CONFIG_TARGET_meson=y
           CONFIG_TARGET_meson_meson8b=y
           ${{ matrix.config }}
@@ -167,12 +156,15 @@ jobs:
             echo "CONFIG_PACKAGE_${plugin}=y" >> openwrt/.config
           done
 
+          cd openwrt
+          yes "" | make oldconfig || true
+          make defconfig
+          grep -q "CONFIG_TARGET_meson_meson8b=y" .config || { echo "ERROR: meson8b target missing!"; exit 1; }
+
       - name: 下载编译依赖
         id: package
         run: |
           cd openwrt
-          yes "" | make oldconfig || true
-          make defconfig
           make download -j8
           find dl -size -1024c -exec ls -l {} \;
           find dl -size -1024c -exec rm -f {} \;
