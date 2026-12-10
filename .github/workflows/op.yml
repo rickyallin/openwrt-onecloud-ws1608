@@ -47,7 +47,7 @@ jobs:
         source: ["openwrt"]
         include:
           - device: "赚钱宝Pro-ws1508"
-            config: "CONFIG_TARGET_meson_meson8b_DEVICE_thunder-onecloud=y"
+            config: "CONFIG_TARGET_amlogic_meson8b_DEVICE_thunder-onecloud=y"
 
     steps:
       - name: 检查分支
@@ -111,17 +111,17 @@ jobs:
         with:
           path: |
             openwrt/staging_dir
-          key: ${{ env.REPO_BRANCH }}-arm-meson8b-cache
+          key: ${{ env.REPO_BRANCH }}-arm-amlogic-cache
           restore-keys: |
-            ${{ env.REPO_BRANCH }}-arm-meson8b-cache
+            ${{ env.REPO_BRANCH }}-arm-amlogic-cache
 
-      - name: 补全S805_meson8b靶点与feeds更新
+      - name: 补全S805_amlogic靶点与feeds更新
         run: |
-          git clone --depth=1 -b openwrt-23.05 --filter=blob:none --sparse https://github.com/immortalwrt/immortalwrt tmp_meson
-          cd tmp_meson && git sparse-checkout set target/linux/meson
-          mv -f target/linux/meson ../openwrt/target/linux/meson
-          cd .. && rm -rf tmp_meson
-          sed -i 's/KERNEL_PATCHVER:=.*/KERNEL_PATCHVER:=6.6/' openwrt/target/linux/meson/Makefile
+          git clone --depth=1 -b openwrt-24.10 --filter=blob:none --sparse https://github.com/immortalwrt/immortalwrt tmp_amlogic
+          cd tmp_amlogic && git sparse-checkout set target/linux/amlogic
+          rm -rf ../openwrt/target/linux/amlogic
+          mv -f target/linux/amlogic ../openwrt/target/linux/amlogic
+          cd .. && rm -rf tmp_amlogic
           sed -i 's#https://git\.openwrt\.org/feed#https://github.com/openwrt#g; s#https://git\.openwrt\.org/project#https://github.com/openwrt#g' openwrt/feeds.conf.default
           cd openwrt
           find ./staging_dir/ -name '*' -exec touch {} \; >/dev/null 2>&1 || true
@@ -140,8 +140,8 @@ jobs:
         run: |
           [ -e files ] && cp -rf files openwrt/files
           cat <<EOF >openwrt/.config
-          CONFIG_TARGET_meson=y
-          CONFIG_TARGET_meson_meson8b=y
+          CONFIG_TARGET_amlogic=y
+          CONFIG_TARGET_amlogic_meson8b=y
           ${{ matrix.config }}
           CONFIG_TARGET_KERNEL_PARTSIZE=32
           CONFIG_TARGET_ROOTFS_PARTSIZE=${{ github.event.inputs.OP_rootfs }}
@@ -165,7 +165,7 @@ jobs:
           rm -rf tmp
           yes "" | make oldconfig || true
           make defconfig
-          grep -q "CONFIG_TARGET_meson_meson8b=y" .config || { echo "ERROR: meson8b target missing!"; exit 1; }
+          grep -q "CONFIG_TARGET_amlogic_meson8b=y" .config || { echo "ERROR: amlogic_meson8b target missing!"; exit 1; }
 
       - name: 下载编译依赖
         id: package
@@ -193,7 +193,6 @@ jobs:
           rm -rf openwrt/bin/targets/*/*/*.img
           rm -rf openwrt/bin/targets/*/*/*.gz
           cd openwrt/bin/targets/*/*
-          mv *.xz ${{ env.REPO_BRANCH }}-ws1508-daed.img.xz || true
           rm -rf packages *.buildinfo profiles.json *.manifest *.sha sha256sums
           echo "FIRMWARE=$PWD" >> $GITHUB_ENV
 
