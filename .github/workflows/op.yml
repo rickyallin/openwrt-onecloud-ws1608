@@ -106,16 +106,17 @@ jobs:
         run: |
           echo "release_tag=ws1508-daed" >> $GITHUB_ENV
 
-      - name: 取回缓存 staging_dir
+      - name: 取回与保存工具链缓存
         uses: actions/cache@v4
         with:
           path: |
-            openwrt/staging_dir
-          key: lede-arm-amlogic-cache
+            openwrt/staging_dir/toolchain-*
+            openwrt/staging_dir/host*
+          key: lede-s805-toolchain-v1
           restore-keys: |
-            lede-arm-amlogic-cache
+            lede-s805-toolchain-v1
 
-      - name: 更新feeds与S805_amlogic内核版本确认
+      - name: 更新feeds与S805_amlogic内核确认
         run: |
           cd openwrt
           find ./staging_dir/ -name '*' -exec touch {} \; >/dev/null 2>&1 || true
@@ -168,12 +169,12 @@ jobs:
           find dl -size -1024c -exec ls -l {} \;
           find dl -size -1024c -exec rm -f {} \;
 
-      - name: 编译源码
+      - name: 编译源码（多线程快速构建，失败即停输出精确报错）
         id: compile
         run: |
           cd openwrt
           echo -e "$(nproc) thread compile"
-          yes "" | make -j$(nproc) || yes "" | make -j1 || yes "" | make -j1 V=s
+          make -j$(nproc) || { echo "=== 多线程编译失败，定位具体报错包 ==="; make -j1 V=s 2>&1 | tail -n 120; exit 1; }
           echo "status=success" >> $GITHUB_OUTPUT
 
       - name: 整理文件
