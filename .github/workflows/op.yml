@@ -115,8 +115,13 @@ jobs:
           restore-keys: |
             ${{ env.REPO_BRANCH }}-arm-meson8b-cache
 
-      - name: feeds更新与兼容补丁
+      - name: 补全S805_meson8b靶点与feeds更新
         run: |
+          git clone --depth=1 -b openwrt-23.05 --filter=blob:none --sparse https://github.com/immortalwrt/immortalwrt tmp_meson
+          cd tmp_meson && git sparse-checkout set target/linux/meson
+          mv -f target/linux/meson ../openwrt/target/linux/meson
+          cd .. && rm -rf tmp_meson
+          sed -i 's/KERNEL_PATCHVER:=.*/KERNEL_PATCHVER:=6.6/' openwrt/target/linux/meson/Makefile
           sed -i 's#https://git\.openwrt\.org/feed#https://github.com/openwrt#g; s#https://git\.openwrt\.org/project#https://github.com/openwrt#g' openwrt/feeds.conf.default
           cd openwrt
           find ./staging_dir/ -name '*' -exec touch {} \; >/dev/null 2>&1 || true
@@ -157,6 +162,7 @@ jobs:
           done
 
           cd openwrt
+          rm -rf tmp
           yes "" | make oldconfig || true
           make defconfig
           grep -q "CONFIG_TARGET_meson_meson8b=y" .config || { echo "ERROR: meson8b target missing!"; exit 1; }
