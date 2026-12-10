@@ -44,7 +44,7 @@ jobs:
     strategy:
       matrix:
         device: ["赚钱宝Pro-ws1508"]
-        source: ["openwrt"]
+        source: ["lede-amlogic"]
         include:
           - device: "赚钱宝Pro-ws1508"
             config: "CONFIG_TARGET_amlogic_meson8b_DEVICE_thunder-onecloud=y"
@@ -86,8 +86,8 @@ jobs:
         run: |
           TAG="$(date +'%Y%m%d')-$(openssl rand -hex 3)"
           echo "tag=$TAG" >> $GITHUB_ENV
-          echo "REPO_URL=https://github.com/openwrt/openwrt" >> $GITHUB_ENV
-          echo "REPO_BRANCH=openwrt-24.10" >> $GITHUB_ENV
+          echo "REPO_URL=https://github.com/coolsnowwolf/lede" >> $GITHUB_ENV
+          echo "REPO_BRANCH=master" >> $GITHUB_ENV
           echo "OP_IP=${{ github.event.inputs.OP_IP }}" >> $GITHUB_ENV
           echo "OP_author=${{ github.event.inputs.OP_author }}" >> $GITHUB_ENV
           echo "OP_rootfs=${{ github.event.inputs.OP_rootfs }}" >> $GITHUB_ENV
@@ -104,31 +104,24 @@ jobs:
       - name: 获取版本标签
         working-directory: ./openwrt
         run: |
-          echo "release_tag=openwrt-24.10" >> $GITHUB_ENV
+          echo "release_tag=ws1508-daed" >> $GITHUB_ENV
 
       - name: 取回缓存 staging_dir
         uses: actions/cache@v4
         with:
           path: |
             openwrt/staging_dir
-          key: ${{ env.REPO_BRANCH }}-arm-amlogic-cache
+          key: lede-arm-amlogic-cache
           restore-keys: |
-            ${{ env.REPO_BRANCH }}-arm-amlogic-cache
+            lede-arm-amlogic-cache
 
-      - name: 补全S805_amlogic靶点与feeds更新
+      - name: 更新feeds与S805_amlogic内核版本确认
         run: |
-          git clone --depth=1 -b main --filter=blob:none --sparse https://github.com/ophub/amlogic-s9xxx-openwrt tmp_amlogic
-          cd tmp_amlogic && git sparse-checkout set target/linux/amlogic
-          rm -rf ../openwrt/target/linux/amlogic
-          mv -f target/linux/amlogic ../openwrt/target/linux/amlogic
-          cd .. && rm -rf tmp_amlogic
-          sed -i 's#https://git\.openwrt\.org/feed#https://github.com/openwrt#g; s#https://git\.openwrt\.org/project#https://github.com/openwrt#g' openwrt/feeds.conf.default
           cd openwrt
           find ./staging_dir/ -name '*' -exec touch {} \; >/dev/null 2>&1 || true
           ./scripts/feeds update -a
-          cd ..
-          [ -e patch/firewall4 ] && cp -rf patch/firewall4/*.patch openwrt || true
-          [ -e patch/luci ] && cp -rf patch/luci/*.patch openwrt/feeds/luci || true
+          ./scripts/feeds install -a
+          ls -la target/linux/amlogic/
 
       - name: 加载自定义脚本
         run: |
@@ -206,9 +199,8 @@ jobs:
           body: |
             ====================固件信息=======================
              源码：${{ env.REPO_URL }}
-             分支：${{ env.release_tag }}
              静态IP：${{ github.event.inputs.OP_IP }}
              DHCP状态：${{ github.event.inputs.ENABLE_DHCP }}
              插件：${{ github.event.inputs.CUSTOM_PLUGINS }}
              定制作者：${{ github.event.inputs.OP_author }}
-             默认密码：无
+             默认密码：password
