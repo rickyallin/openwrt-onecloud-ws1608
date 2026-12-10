@@ -25,7 +25,7 @@ on:
       OP_author:
         description: '定制作者'
         required: false
-        default: 'ricky'
+        default: 'Ricky'
         type: string
 
       CUSTOM_PLUGINS:
@@ -98,16 +98,13 @@ jobs:
         working-directory: /workdir
         run: |
           df -hT $PWD
-          git clone $REPO_URL openwrt
+          git clone --depth=1 -b $REPO_BRANCH $REPO_URL openwrt
           ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
 
-      - name: 切换分支
+      - name: 获取版本标签
         working-directory: ./openwrt
-        id: var
         run: |
-          _release_tag=$(git tag --sort=taggerdate --list 'v24.*' | tail -1)
-          git checkout $_release_tag
-          echo "release_tag=$_release_tag" >> $GITHUB_ENV
+          echo "release_tag=openwrt-24.10" >> $GITHUB_ENV
 
       - name: 取回缓存 staging_dir
         uses: actions/cache@v4
@@ -118,23 +115,16 @@ jobs:
           restore-keys: |
             ${{ env.REPO_BRANCH }}-toolchain-cache
 
-      - name: patch修补
+      - name: patch修补与feeds更新
         run: |
-          curl -s https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/config/Config-kernel.in > openwrt/config/Config-kernel.in
           sed -i 's#https://git\.openwrt\.org/feed#https://github.com/openwrt#g; s#https://git\.openwrt\.org/project#https://github.com/openwrt#g' openwrt/feeds.conf.default
           cd openwrt
-          find ./staging_dir/ -name '*' -exec touch {} \; >/dev/null 2>&1
+          find ./staging_dir/ -name '*' -exec touch {} \; >/dev/null 2>&1 || true
           ./scripts/feeds update -a
           cd ..
-          [ -e patch ] && cp -rf patch/firewall4/*.patch openwrt
-          [ -e patch ] && cp -rf patch/luci/*.patch openwrt/feeds/luci
-          [ -e patch ] && cp -rf patch/openssl/quic/*.patch openwrt/package/libs/openssl/patches
-
-      - name: 加载自定义脚本
-        run: |
-          chmod +x $DIY_P1_SH
-          cd openwrt
-          $GITHUB_WORKSPACE/$DIY_P1_SH
+          [ -e patch/firewall4 ] && cp -rf patch/firewall4/*.patch openwrt || true
+          [ -e patch/luci ] && cp -rf patch/luci/*.patch openwrt/feeds/luci || true
+          [ -e patch/openssl/quic ] && cp -rf patch/openssl/quic/*.patch openwrt/package/libs/openssl/patches || true
 
       - name: 添加玩客云及WS1508开源靶点
         run: |
@@ -144,9 +134,15 @@ jobs:
           mv -f target/linux/meson ../openwrt/target/linux/meson
           cd .. && rm -rf tmp_immortal
 
+      - name: 加载自定义脚本
+        run: |
+          chmod +x $DIY_P1_SH
+          cd openwrt
+          $GITHUB_WORKSPACE/$DIY_P1_SH
+
       - name: 加载自定义配置
         run: |
-          [ -e files ] && mv files openwrt/files
+          [ -e files ] && cp -rf files openwrt/files
           cat <<EOF >>openwrt/.config
           CONFIG_TARGET_meson=y
           CONFIG_TARGET_meson_meson8b=y
@@ -157,7 +153,7 @@ jobs:
           # CONFIG_TARGET_ROOTFS_SQUASHFS is not set
           EOF
 
-          [ -e config ] && cat config/config-common >> openwrt/.config
+          [ -e config/config-common ] && cat config/config-common >> openwrt/.config
 
           if [[ "${{ github.event.inputs.ENABLE_DHCP }}" == "false" ]]; then
             rm -rf openwrt/files/etc/uci-defaults/dhcp-lan
@@ -186,9 +182,6 @@ jobs:
           echo -e "$(nproc) thread compile"
           yes "" | make -j$(nproc) || yes "" | make -j1 || yes "" | make -j1 V=s
           echo "status=success" >> $GITHUB_OUTPUT
-          grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
-          [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
-          echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
 
       - name: 整理文件
         id: organize
