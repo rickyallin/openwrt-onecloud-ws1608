@@ -117,7 +117,7 @@ jobs:
 
       - name: 补全S805_amlogic靶点与feeds更新
         run: |
-          git clone --depth=1 -b openwrt-24.10 --filter=blob:none --sparse https://github.com/immortalwrt/immortalwrt tmp_amlogic
+          git clone --depth=1 -b main --filter=blob:none --sparse https://github.com/ophub/amlogic-s9xxx-openwrt tmp_amlogic
           cd tmp_amlogic && git sparse-checkout set target/linux/amlogic
           rm -rf ../openwrt/target/linux/amlogic
           mv -f target/linux/amlogic ../openwrt/target/linux/amlogic
