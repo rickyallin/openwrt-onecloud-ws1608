@@ -128,10 +128,12 @@ jobs:
 
       - name: 添加玩客云及WS1508开源靶点
         run: |
-          git clone --depth=1 -b master --filter=blob:none --sparse https://github.com/immortalwrt/immortalwrt tmp_immortal
+          git clone --depth=1 -b openwrt-24.10 --filter=blob:none --sparse https://github.com/immortalwrt/immortalwrt tmp_immortal
           cd tmp_immortal && git sparse-checkout set target/linux/meson
-          rm -rf ../openwrt/target/linux/meson
-          mv -f target/linux/meson ../openwrt/target/linux/meson
+          if [ -d target/linux/meson ]; then
+            rm -rf ../openwrt/target/linux/meson
+            mv -f target/linux/meson ../openwrt/target/linux/meson
+          fi
           cd .. && rm -rf tmp_immortal
 
       - name: 加载自定义脚本
