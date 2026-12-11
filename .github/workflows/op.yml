@@ -53,20 +53,10 @@ jobs:
       - name: 检查分支
         uses: actions/checkout@v4
 
-      - name: 释放磁盘空间
+      - name: 释放冗余镜像空间
         run: |
-          sudo rm -rf /etc/apt/sources.list.d
-          sudo swapoff -a
-          sudo rm -f /swapfile /mnt/swapfile
-          sudo docker image prune -a -f
-          sudo systemctl stop docker
-          sudo snap set system refresh.retain=2
-          sudo apt-get -y purge firefox clang* ghc* google* llvm* mono* mongo* mysql* php*
-          sudo apt-get -y autoremove --purge
-          sudo apt-get clean
-          sudo rm -rf /etc/mysql /etc/php /usr/lib/jvm /usr/libexec/docker /usr/local /usr/src/* /var/lib/docker /var/lib/gems /var/lib/mysql /var/lib/snapd /etc/skel /opt/{microsoft,az,hostedtoolcache,cni,mssql-tools,pipx} /usr/share/{az*,dotnet,swift,miniconda,gradle*,java,kotlinc,ri,sbt} /root/{.sbt,.local,.npm}
-          sudo sed -i '/NVM_DIR/d;/skel/d' /root/{.bashrc,.profile}
-          rm -rf ~/{.cargo,.dotnet,.rustup}
+          sudo docker image prune -a -f || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -Th
 
       - name: 编译环境
@@ -113,9 +103,9 @@ jobs:
           path: |
             openwrt/staging_dir/toolchain-*
             openwrt/staging_dir/host*
-          key: lede-s805-toolchain-v4
+          key: lede-s805-toolchain-v5
           restore-keys: |
-            lede-s805-toolchain-v4
+            lede-s805-toolchain-v5
 
       - name: 更新feeds与S805_amlogic内核确认
         run: |
@@ -177,6 +167,9 @@ jobs:
           find dl -size -1024c -exec rm -f {} \;
 
       - name: 构建基础工具链并强制保存缓存
+        env:
+          HOST_CFLAGS: "-O2 -U_TIME_BITS"
+          HOST_CXXFLAGS: "-O2 -U_TIME_BITS"
         run: |
           cd openwrt
           make toolchain/binutils/clean
@@ -190,7 +183,7 @@ jobs:
           path: |
             openwrt/staging_dir/toolchain-*
             openwrt/staging_dir/host*
-          key: lede-s805-toolchain-v4
+          key: lede-s805-toolchain-v5
 
       - name: 优先单独编译daed核心验证
         run: |
