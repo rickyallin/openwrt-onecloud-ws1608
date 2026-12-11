@@ -3,17 +3,17 @@
 # 拉取 daed 及 LuCI 中文界面
 git clone --depth 1 https://github.com/QiuSimons/luci-app-daed package/luci-app-daed
 
-# 修复 32 位 ARM (meson8b) 编译 daed 时 llvm-bpf/bin/clang 缺头文件及执行失败问题
-if [ -f package/luci-app-daed/daed/Makefile ]; then
-  sed -i 's|$(STAGING_DIR_HOST)/llvm-bpf/bin/clang|/usr/bin/clang|g' package/luci-app-daed/daed/Makefile
-fi
-if [ -f feeds/packages/net/daed/Makefile ]; then
-  sed -i 's|$(STAGING_DIR_HOST)/llvm-bpf/bin/clang|/usr/bin/clang|g' feeds/packages/net/daed/Makefile
-fi
+# 修复 32 位 ARM (meson8b) 编译 daed 时的 clang 路径及 ARM pt_regs(uregs) 头文件
+for mk in package/luci-app-daed/daed/Makefile feeds/packages/net/daed/Makefile; do
+  if [ -f "$mk" ]; then
+    sed -i 's|$(STAGING_DIR_HOST)/llvm-bpf/bin/clang|/usr/bin/clang|g' "$mk"
+    sed -i '/define Build\/Compile/a \\tsudo rm -rf /usr/include/asm && sudo ln -sf $(TOOLCHAIN_DIR)/include/asm /usr/include/asm' "$mk"
+  fi
+done
+
 mkdir -p staging_dir/host/llvm-bpf/bin
 ln -sf /usr/bin/clang staging_dir/host/llvm-bpf/bin/clang
 ln -sf /usr/bin/llvm-strip staging_dir/host/llvm-bpf/bin/llvm-strip
-sudo ln -sf /usr/include/x86_64-linux-gnu/asm /usr/include/asm 2>/dev/null || true
 
 # 清理不需要的自带大型应用与 xray-core，确保 512MB 内存极简纯 daed 架构
 rm -rf feeds/luci/applications/{luci-app-dockerman,luci-app-samba4,luci-app-aria2,luci-app-qbittorrent,luci-app-transmission,luci-app-ssr-plus,luci-app-passwall,luci-app-openclash}
