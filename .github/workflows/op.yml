@@ -188,13 +188,12 @@ jobs:
         run: |
           cd openwrt
           make target/linux/compile -j$(nproc) || { make target/linux/compile -j1 V=s 2>&1 | tail -n 100; exit 1; }
-          # 直接将宿主机 x86_64-linux-gnu/asm/ptrace.h 替换为 32 位 ARM 内核的 ptrace.h，确保 clang -target bpf 100% 识别 uregs[18]
           ARM_PTRACE=$(find build_dir/target-arm_cortex-a5+vfpv4_musl_eabi/linux-* -maxdepth 5 -path "*/arch/arm/include/uapi/asm/ptrace.h" | head -n 1)
           if [ -n "$ARM_PTRACE" ]; then
             sudo cp -f "$ARM_PTRACE" /usr/include/x86_64-linux-gnu/asm/ptrace.h
             sudo cp -f "$ARM_PTRACE" /usr/include/asm/ptrace.h 2>/dev/null || true
           fi
-          make package/feeds/packages/daed/compile -j$(nproc) || { make package/feeds/packages/daed/compile -j1 V=s 2>&1 | tail -n 100; exit 1; }
+          make package/luci-app-daed/daed/compile -j$(nproc) || { make package/luci-app-daed/daed/compile -j1 V=s 2>&1 | tail -n 120; exit 1; }
 
       - name: 编译完整固件
         id: compile
