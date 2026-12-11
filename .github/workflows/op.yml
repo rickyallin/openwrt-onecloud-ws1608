@@ -103,9 +103,9 @@ jobs:
           path: |
             openwrt/staging_dir/toolchain-*
             openwrt/staging_dir/host*
-          key: lede-s805-toolchain-v5
+          key: lede-s805-toolchain-v6
           restore-keys: |
-            lede-s805-toolchain-v5
+            lede-s805-toolchain-v6
 
       - name: 更新feeds与S805_amlogic内核确认
         run: |
@@ -167,12 +167,11 @@ jobs:
           find dl -size -1024c -exec rm -f {} \;
 
       - name: 构建基础工具链并强制保存缓存
-        env:
-          HOST_CFLAGS: "-O2 -U_TIME_BITS"
-          HOST_CXXFLAGS: "-O2 -U_TIME_BITS"
+        if: steps.cache-toolchain.outputs.cache-hit != 'true'
         run: |
+          sudo rm -rf /usr/include/asm && sudo ln -sf /usr/include/x86_64-linux-gnu/asm /usr/include/asm
+          unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH
           cd openwrt
-          make toolchain/binutils/clean
           make tools/install -j$(nproc) || { make tools/install -j1 V=s 2>&1 | tail -n 80; exit 1; }
           make toolchain/install -j$(nproc) || { make toolchain/install -j1 V=s 2>&1 | tail -n 80; exit 1; }
 
@@ -183,7 +182,7 @@ jobs:
           path: |
             openwrt/staging_dir/toolchain-*
             openwrt/staging_dir/host*
-          key: lede-s805-toolchain-v5
+          key: lede-s805-toolchain-v6
 
       - name: 优先单独编译daed核心验证
         run: |
