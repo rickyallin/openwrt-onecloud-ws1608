@@ -113,9 +113,9 @@ jobs:
           path: |
             openwrt/staging_dir/toolchain-*
             openwrt/staging_dir/host*
-          key: lede-s805-toolchain-v3
+          key: lede-s805-toolchain-v4
           restore-keys: |
-            lede-s805-toolchain-v3
+            lede-s805-toolchain-v4
 
       - name: 更新feeds与S805_amlogic内核确认
         run: |
@@ -179,17 +179,18 @@ jobs:
       - name: 构建基础工具链并强制保存缓存
         run: |
           cd openwrt
+          make toolchain/binutils/clean
           make tools/install -j$(nproc) || { make tools/install -j1 V=s 2>&1 | tail -n 80; exit 1; }
           make toolchain/install -j$(nproc) || { make toolchain/install -j1 V=s 2>&1 | tail -n 80; exit 1; }
 
-      - name: 保存工具链缓存（即使后续失败也保留）
-        if: always() && steps.cache-toolchain.outputs.cache-hit != 'true'
+      - name: 保存工具链缓存
+        if: success() && steps.cache-toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             openwrt/staging_dir/toolchain-*
             openwrt/staging_dir/host*
-          key: lede-s805-toolchain-v3
+          key: lede-s805-toolchain-v4
 
       - name: 优先单独编译daed核心验证
         run: |
