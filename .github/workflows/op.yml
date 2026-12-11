@@ -188,32 +188,12 @@ jobs:
         run: |
           cd openwrt
           make target/linux/compile -j$(nproc) || { make target/linux/compile -j1 V=s 2>&1 | tail -n 100; exit 1; }
-          make package/feeds/packages/daed/prepare -j1
-          # 直接覆盖 bpf_tracing.h 中的 uregs 访问宏为无结构体依赖的偏移读取，彻底解决 32 位 ARM 跨平台编译报 uregs 缺失
-          for h in $(find build_dir/target-arm_cortex-a5+vfpv4_musl_eabi/daed-* -name "bpf_tracing.h"); do
-            sed -i 's/__PT_PARM1_REG uregs\[0\]/__PT_PARM1_REG __pad[0]/g' "$h"
-            sed -i 's/__PT_PARM2_REG uregs\[1\]/__PT_PARM2_REG __pad[1]/g' "$h"
-            sed -i 's/__PT_PARM3_REG uregs\[2\]/__PT_PARM3_REG __pad[2]/g' "$h"
-            sed -i 's/__PT_PARM4_REG uregs\[3\]/__PT_PARM4_REG __pad[3]/g' "$h"
-            sed -i 's/__PT_PARM5_REG uregs\[4\]/__PT_PARM5_REG __pad[4]/g' "$h"
-            sed -i 's/__PT_RET_REG uregs\[14\]/__PT_RET_REG __pad[14]/g' "$h"
-            sed -i 's/__PT_FP_REG uregs\[11\]/__PT_FP_REG __pad[11]/g' "$h"
-            sed -i 's/__PT_RC_REG uregs\[0\]/__PT_RC_REG __pad[0]/g' "$h"
-            sed -i 's/__PT_SP_REG uregs\[13\]/__PT_SP_REG __pad[13]/g' "$h"
-            sed -i 's/__PT_IP_REG uregs\[15\]/__PT_IP_REG __pad[15]/g' "$h"
-            sed -i 's/struct pt_regs {/struct pt_regs { unsigned long __pad[18]; unsigned long _old_/g' "$h"
-            sed -i '1i struct pt_regs { unsigned long __pad[18]; };' "$h"
-            sed -i 's/(__PT_REGS_CAST(x)->__PT_PARM1_REG)/(((unsigned long *)(x))[0])/g' "$h"
-            sed -i 's/(__PT_REGS_CAST(x)->__PT_PARM2_REG)/(((unsigned long *)(x))[1])/g' "$h"
-            sed -i 's/(__PT_REGS_CAST(x)->__PT_PARM3_REG)/(((unsigned long *)(x))[2])/g' "$h"
-            sed -i 's/(__PT_REGS_CAST(x)->__PT_PARM4_REG)/(((unsigned long *)(x))[3])/g' "$h"
-            sed -i 's/(__PT_REGS_CAST(x)->__PT_PARM5_REG)/(((unsigned long *)(x))[4])/g' "$h"
-            sed -i 's/(__PT_REGS_CAST(x)->__PT_RET_REG)/(((unsigned long *)(x))[14])/g' "$h"
-            sed -i 's/(__PT_REGS_CAST(x)->__PT_FP_REG)/(((unsigned long *)(x))[11])/g' "$h"
-            sed -i 's/(__PT_REGS_CAST(x)->__PT_RC_REG)/(((unsigned long *)(x))[0])/g' "$h"
-            sed -i 's/(__PT_REGS_CAST(x)->__PT_SP_REG)/(((unsigned long *)(x))[13])/g' "$h"
-            sed -i 's/(__PT_REGS_CAST(x)->__PT_IP_REG)/(((unsigned long *)(x))[15])/g' "$h"
-          done
+          # 直接将宿主机 x86_64-linux-gnu/asm/ptrace.h 替换为 32 位 ARM 内核的 ptrace.h，确保 clang -target bpf 100% 识别 uregs[18]
+          ARM_PTRACE=$(find build_dir/target-arm_cortex-a5+vfpv4_musl_eabi/linux-* -maxdepth 5 -path "*/arch/arm/include/uapi/asm/ptrace.h" | head -n 1)
+          if [ -n "$ARM_PTRACE" ]; then
+            sudo cp -f "$ARM_PTRACE" /usr/include/x86_64-linux-gnu/asm/ptrace.h
+            sudo cp -f "$ARM_PTRACE" /usr/include/asm/ptrace.h 2>/dev/null || true
+          fi
           make package/feeds/packages/daed/compile -j$(nproc) || { make package/feeds/packages/daed/compile -j1 V=s 2>&1 | tail -n 100; exit 1; }
 
       - name: 编译完整固件
