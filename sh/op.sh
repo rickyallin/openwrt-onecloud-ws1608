@@ -3,19 +3,14 @@
 # 拉取 daed 及 LuCI 中文界面
 git clone --depth 1 https://github.com/QiuSimons/luci-app-daed package/luci-app-daed
 
-# 确保 daed 源码包存在并修复 32 位 ARM (meson8b) 下 clang 编译 eBPF 的 uregs 头文件问题
+# 修复 32 位 ARM (meson8b) 编译 daed 时的 clang 路径及 eBPF pt_regs(uregs) 定义
 for mk in package/luci-app-daed/daed/Makefile feeds/packages/net/daed/Makefile; do
   if [ -f "$mk" ]; then
     sed -i 's|$(STAGING_DIR_HOST)/llvm-bpf/bin/clang|/usr/bin/clang|g' "$mk"
-    # 在 Build/Prepare 阶段自动把内核源码的 arch/arm/include/uapi/asm 链接到 /usr/include/asm 并补丁 bpf_tracing.h
     cat << 'EOF' >> "$mk"
 
-define Build/Configure
-	ARM_ASM_DIR=$$(find $(BUILD_DIR)/linux-* -maxdepth 6 -path "*/arch/arm/include/uapi/asm" -type d | head -n 1); \
-	if [ -n "$$ARM_ASM_DIR" ]; then \
-		sudo rm -rf /usr/include/asm && sudo ln -sf "$$ARM_ASM_DIR" /usr/include/asm; \
-	fi
-	$(call Build/Configure/Default)
+define Hooks/Prepare/Post
+	find $(PKG_BUILD_DIR) -name "bpf_tracing.h" -exec sed -i 's/#if defined(__TARGET_ARCH_arm)/#if defined(__TARGET_ARCH_arm)\nstruct pt_regs { unsigned long uregs[18]; };/g' {} +
 endef
 EOF
   fi
