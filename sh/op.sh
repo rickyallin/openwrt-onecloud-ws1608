@@ -1,20 +1,16 @@
 #!/bin/bash
 
-# 拉取 daed 及 LuCI 中文界面
+# 删除 lede 自带的旧版 daed 1.27.0，避免与新版冲突
+rm -rf feeds/packages/net/daed
+rm -rf feeds/luci/applications/luci-app-daed
+
+# 拉取新版 daed (1.28.0) 及 LuCI 中文界面
 git clone --depth 1 https://github.com/QiuSimons/luci-app-daed package/luci-app-daed
 
-# 修复 32 位 ARM (meson8b) 编译 daed 时的 clang 路径及 eBPF pt_regs(uregs) 定义
-for mk in package/luci-app-daed/daed/Makefile feeds/packages/net/daed/Makefile; do
-  if [ -f "$mk" ]; then
-    sed -i 's|$(STAGING_DIR_HOST)/llvm-bpf/bin/clang|/usr/bin/clang|g' "$mk"
-    cat << 'EOF' >> "$mk"
-
-define Hooks/Prepare/Post
-	find $(PKG_BUILD_DIR) -name "bpf_tracing.h" -exec sed -i 's/#if defined(__TARGET_ARCH_arm)/#if defined(__TARGET_ARCH_arm)\nstruct pt_regs { unsigned long uregs[18]; };/g' {} +
-endef
-EOF
-  fi
-done
+# 修复 32 位 ARM (meson8b) 下 clang 路径与 eBPF 编译参数
+if [ -f "package/luci-app-daed/daed/Makefile" ]; then
+  sed -i 's|$(STAGING_DIR_HOST)/llvm-bpf/bin/clang|/usr/bin/clang|g' package/luci-app-daed/daed/Makefile
+fi
 
 mkdir -p staging_dir/host/llvm-bpf/bin
 ln -sf /usr/bin/clang staging_dir/host/llvm-bpf/bin/clang
