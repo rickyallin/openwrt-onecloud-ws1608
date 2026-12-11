@@ -39,7 +39,7 @@ env:
 
 jobs:
   build_firmware:
-    name: 编译固件 - ${{ matrix.device }} - ${{ matrix.source }}
+    name: 编译固件 - ${{ matrix.device }} -${{ matrix.source }}
     runs-on: ubuntu-22.04
     strategy:
       matrix:
@@ -84,7 +84,7 @@ jobs:
 
       - name: 设置环境变量
         run: |
-          TAG="$(date +'%Y%m%d')-$(openssl rand -hex 3)"
+          TAG="$(date +'\%Y\%m\%d')-$(openssl rand -hex 3)"
           echo "tag=$TAG" >> $GITHUB_ENV
           echo "REPO_URL=https://github.com/coolsnowwolf/lede" >> $GITHUB_ENV
           echo "REPO_BRANCH=master" >> $GITHUB_ENV
@@ -98,7 +98,7 @@ jobs:
         working-directory: /workdir
         run: |
           df -hT $PWD
-          git clone --depth=1 -b $REPO_BRANCH $REPO_URL openwrt
+          git clone --depth=1 -b $REPO_BRANCH$REPO_URL openwrt
           ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
 
       - name: 获取版本标签
@@ -126,109 +126,4 @@ jobs:
 
       - name: 加载自定义脚本
         run: |
-          chmod +x $DIY_P1_SH
-          cd openwrt
-          $GITHUB_WORKSPACE/$DIY_P1_SH
-
-      - name: 加载自定义配置并校验S805架构
-        run: |
-          [ -e files ] && cp -rf files openwrt/files
-          cat <<EOF >openwrt/.config
-          CONFIG_TARGET_amlogic=y
-          CONFIG_TARGET_amlogic_meson8b=y
-          ${{ matrix.config }}
-          CONFIG_TARGET_KERNEL_PARTSIZE=32
-          CONFIG_TARGET_ROOTFS_PARTSIZE=${{ github.event.inputs.OP_rootfs }}
-          CONFIG_TARGET_ROOTFS_EXT4FS=y
-          CONFIG_KERNEL_EXT4_FS_SECURITY=y
-          # CONFIG_TARGET_ROOTFS_SQUASHFS is not set
-          # CONFIG_TARGET_ROOTFS_EROFS is not set
-          # CONFIG_USE_LLVM_BUILD is not set
-          EOF
-
-          [ -e config/config-common ] && cat config/config-common >> openwrt/.config
-
-          if [[ "${{ github.event.inputs.ENABLE_DHCP }}" == "false" ]]; then
-            rm -rf openwrt/files/etc/uci-defaults/dhcp-lan
-            sed -i "s/192.168.1.1/${{ github.event.inputs.OP_IP }}/" openwrt/package/base-files/files/bin/config_generate
-          fi
-
-          IFS=' ' read -r -a plugins <<< "${{ github.event.inputs.CUSTOM_PLUGINS }}"
-          for plugin in "${plugins[@]}"; do
-            echo "CONFIG_PACKAGE_${plugin}=y" >> openwrt/.config
-          done
-
-          cd openwrt
-          # 禁用易在宿主机GCC下报错且ext4固件无需用到的erofs-utils及冗余llvm-bpf编译
-          sed -i 's/tools-$(CONFIG_TARGET_ROOTFS_EROFS) += erofs-utils/# disabled erofs-utils/g' tools/Makefile
-          sed -i '/erofs-utils/d' tools/Makefile
-          sed -i '/llvm-bpf/d' tools/Makefile
-
-          rm -rf tmp
-          yes "" | make oldconfig || true
-          make defconfig
-          grep -q "CONFIG_TARGET_amlogic_meson8b=y" .config || { echo "ERROR: amlogic_meson8b target missing!"; exit 1; }
-
-      - name: 下载编译依赖
-        id: package
-        run: |
-          cd openwrt
-          make download -j8
-          find dl -size -1024c -exec ls -l {} \;
-          find dl -size -1024c -exec rm -f {} \;
-
-      - name: 构建基础工具链并强制保存缓存
-        run: |
-          cd openwrt
-          make tools/install -j$(nproc) || { make tools/install -j1 V=s 2>&1 | tail -n 80; exit 1; }
-          make toolchain/install -j$(nproc) || { make toolchain/install -j1 V=s 2>&1 | tail -n 80; exit 1; }
-
-      - name: 保存工具链缓存（即使后续失败也保留）
-        if: always() && steps.cache-toolchain.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            openwrt/staging_dir/toolchain-*
-            openwrt/staging_dir/host*
-          key: lede-s805-toolchain-v3
-
-      - name: 优先单独编译daed核心验证
-        run: |
-          cd openwrt
-          make package/feeds/packages/daed/compile -j$(nproc) || { make package/feeds/packages/daed/compile -j1 V=s 2>&1 | tail -n 100; exit 1; }
-
-      - name: 编译完整固件
-        id: compile
-        run: |
-          cd openwrt
-          make -j$(nproc) || { make -j1 V=s 2>&1 | tail -n 100; exit 1; }
-          echo "status=success" >> $GITHUB_OUTPUT
-
-      - name: 整理文件
-        id: organize
-        run: |
-          gunzip openwrt/bin/targets/*/*/*.gz || true
-          for f in openwrt/bin/targets/*/*/*.img; do
-            xz -9 --threads=0 --compress "$f"
-          done
-          rm -rf openwrt/bin/targets/*/*/*.img
-          rm -rf openwrt/bin/targets/*/*/*.gz
-          cd openwrt/bin/targets/*/*
-          rm -rf packages *.buildinfo profiles.json *.manifest *.sha sha256sums
-          echo "FIRMWARE=$PWD" >> $GITHUB_ENV
-
-      - name: 上传固件到Releases
-        uses: softprops/action-gh-release@v2.1.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ env.release_tag }}-${{env.tag}}
-          files: ${{ env.FIRMWARE }}/*
-          body: |
-            ====================固件信息=======================
-             源码：${{ env.REPO_URL }}
-             静态IP：${{ github.event.inputs.OP_IP }}
-             DHCP状态：${{ github.event.inputs.ENABLE_DHCP }}
-             插件：${{ github.event.inputs.CUSTOM_PLUGINS }}
-             定制作者：${{ github.event.inputs.OP_author }}
-             默认密码：password
+          chmod +x $DIY_P
