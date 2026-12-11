@@ -134,6 +134,10 @@ jobs:
           # CONFIG_TARGET_ROOTFS_SQUASHFS is not set
           # CONFIG_TARGET_ROOTFS_EROFS is not set
           # CONFIG_USE_LLVM_BUILD is not set
+          # CONFIG_BPF_TOOLCHAIN_NONE is not set
+          # CONFIG_BPF_TOOLCHAIN_BUILD_LLVM is not set
+          CONFIG_BPF_TOOLCHAIN_HOST=y
+          CONFIG_BPF_TOOLCHAIN_HOST_PATH="/usr"
           EOF
 
           [ -e config/config-common ] && cat config/config-common >> openwrt/.config
@@ -193,13 +197,13 @@ jobs:
             sudo cp -f "$ARM_PTRACE" /usr/include/x86_64-linux-gnu/asm/ptrace.h
             sudo cp -f "$ARM_PTRACE" /usr/include/asm/ptrace.h 2>/dev/null || true
           fi
-          make package/luci-app-daed/daed/compile -j$(nproc) || { make package/luci-app-daed/daed/compile -j1 V=s 2>&1 | tail -n 120; exit 1; }
+          make package/luci-app-daed/daed/compile BPF_TOOLCHAIN_HOST_PATH="/usr" -j$(nproc) || { make package/luci-app-daed/daed/compile BPF_TOOLCHAIN_HOST_PATH="/usr" -j1 V=s 2>&1 | tail -n 120; exit 1; }
 
       - name: 编译完整固件
         id: compile
         run: |
           cd openwrt
-          make -j$(nproc) || { make -j1 V=s 2>&1 | tail -n 100; exit 1; }
+          make BPF_TOOLCHAIN_HOST_PATH="/usr" -j$(nproc) || { make BPF_TOOLCHAIN_HOST_PATH="/usr" -j1 V=s 2>&1 | tail -n 100; exit 1; }
           echo "status=success" >> $GITHUB_OUTPUT
 
       - name: 整理文件
