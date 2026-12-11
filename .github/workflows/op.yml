@@ -189,6 +189,8 @@ jobs:
         run: |
           cd openwrt
           make target/linux/compile -j$(nproc) || { make target/linux/compile -j1 V=s 2>&1 | tail -n 100; exit 1; }
+          ARM_ASM_DIR=$(find build_dir/target-arm_cortex-a5+vfpv4_musl_eabi/linux-* -maxdepth 4 -path "*/arch/arm/include/uapi/asm" -type d | head -n 1)
+          [ -n "$ARM_ASM_DIR" ] && sudo rm -rf /usr/include/asm && sudo ln -sf "$ARM_ASM_DIR" /usr/include/asm
           make package/feeds/packages/daed/compile -j$(nproc) || { make package/feeds/packages/daed/compile -j1 V=s 2>&1 | tail -n 100; exit 1; }
 
       - name: 编译完整固件
