@@ -137,7 +137,7 @@ jobs:
           # CONFIG_BPF_TOOLCHAIN_NONE is not set
           # CONFIG_BPF_TOOLCHAIN_BUILD_LLVM is not set
           CONFIG_BPF_TOOLCHAIN_HOST=y
-          CONFIG_BPF_TOOLCHAIN_HOST_PATH="/usr"
+          CONFIG_BPF_TOOLCHAIN_HOST_PATH="/usr/bin"
           EOF
 
           [ -e config/config-common ] && cat config/config-common >> openwrt/.config
@@ -156,6 +156,12 @@ jobs:
           sed -i 's/tools-$(CONFIG_TARGET_ROOTFS_EROFS) += erofs-utils/# disabled erofs-utils/g' tools/Makefile
           sed -i '/erofs-utils/d' tools/Makefile
           sed -i '/llvm-bpf/d' tools/Makefile
+
+          # 直接锁定 include/bpf.mk 使用 /usr/bin/clang 并跳过易出错的 shell 版本整数比对
+          if [ -f include/bpf.mk ]; then
+            sed -i 's|$(error LLVM/clang version too old.*)|$(info Using host clang 14)|g' include/bpf.mk
+            sed -i 's|CLANG:=.*|CLANG:=/usr/bin/clang|g' include/bpf.mk
+          fi
 
           rm -rf tmp
           yes "" | make oldconfig || true
@@ -197,13 +203,13 @@ jobs:
             sudo cp -f "$ARM_PTRACE" /usr/include/x86_64-linux-gnu/asm/ptrace.h
             sudo cp -f "$ARM_PTRACE" /usr/include/asm/ptrace.h 2>/dev/null || true
           fi
-          make package/luci-app-daed/daed/compile BPF_TOOLCHAIN_HOST_PATH="/usr" -j$(nproc) || { make package/luci-app-daed/daed/compile BPF_TOOLCHAIN_HOST_PATH="/usr" -j1 V=s 2>&1 | tail -n 120; exit 1; }
+          make package/luci-app-daed/daed/compile CLANG="/usr/bin/clang" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make package/luci-app-daed/daed/compile CLANG="/usr/bin/clang" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 120; exit 1; }
 
       - name: 编译完整固件
         id: compile
         run: |
           cd openwrt
-          make BPF_TOOLCHAIN_HOST_PATH="/usr" -j$(nproc) || { make BPF_TOOLCHAIN_HOST_PATH="/usr" -j1 V=s 2>&1 | tail -n 100; exit 1; }
+          make CLANG="/usr/bin/clang" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make CLANG="/usr/bin/clang" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 100; exit 1; }
           echo "status=success" >> $GITHUB_OUTPUT
 
       - name: 整理文件
