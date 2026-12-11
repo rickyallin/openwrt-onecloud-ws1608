@@ -13,7 +13,7 @@ fi
 mkdir -p staging_dir/host/llvm-bpf/bin
 ln -sf /usr/bin/clang staging_dir/host/llvm-bpf/bin/clang
 ln -sf /usr/bin/llvm-strip staging_dir/host/llvm-bpf/bin/llvm-strip
-ln -sf /usr/arm-linux-gnueabi/include/asm /usr/include/asm 2>/dev/null || true
+sudo ln -sf /usr/include/x86_64-linux-gnu/asm /usr/include/asm 2>/dev/null || true
 
 # 清理不需要的自带大型应用与 xray-core，确保 512MB 内存极简纯 daed 架构
 rm -rf feeds/luci/applications/{luci-app-dockerman,luci-app-samba4,luci-app-aria2,luci-app-qbittorrent,luci-app-transmission,luci-app-ssr-plus,luci-app-passwall,luci-app-openclash}
