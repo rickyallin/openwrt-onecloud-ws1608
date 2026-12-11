@@ -195,7 +195,7 @@ jobs:
       - name: 优先单独编译daed核心验证
         run: |
           cd openwrt
-          make target/linux/prepare -j$(nproc)
+          make target/linux/compile -j$(nproc) || { make target/linux/compile -j1 V=s 2>&1 | tail -n 100; exit 1; }
           make package/feeds/packages/daed/compile -j$(nproc) || { make package/feeds/packages/daed/compile -j1 V=s 2>&1 | tail -n 100; exit 1; }
 
       - name: 编译完整固件
