@@ -106,9 +106,9 @@ jobs:
           path: |
             openwrt/staging_dir/toolchain-*
             openwrt/staging_dir/host*
-          key: lede-s805-toolchain-v8
+          key: lede-s805-toolchain-v9
           restore-keys: |
-            lede-s805-toolchain-v8
+            lede-s805-toolchain-v9
 
       - name: 更新feeds与S805_amlogic内核确认
         run: |
@@ -161,7 +161,7 @@ jobs:
           done
 
           cd openwrt
-          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS" CXXFLAGS="-O2 -U_TIME_BITS"/g' toolchain/binutils/Makefile
+          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" LDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS"/g' toolchain/binutils/Makefile
           sed -i 's/tools-$(CONFIG_TARGET_ROOTFS_EROFS) += erofs-utils/# disabled erofs-utils/g' tools/Makefile
           sed -i '/erofs-utils/d' tools/Makefile
           sed -i '/llvm-bpf/d' tools/Makefile
@@ -179,7 +179,7 @@ jobs:
             sed -i 's|define Build/Compile|define Build/Compile\n\tmkdir -p $(PKG_BUILD_DIR)/webrender/web \&\& echo "<html><body>daed</body></html>" > $(PKG_BUILD_DIR)/webrender/web/index.html\n\tfind $(PKG_BUILD_DIR) -name "bpf_tracing.h" -exec sed -i '\''s/(__PT_REGS_CAST(x)->__PT_PARM1_REG)/(((unsigned long *)(x))[0])/g; s/(__PT_REGS_CAST(x)->__PT_PARM2_REG)/(((unsigned long *)(x))[1])/g; s/(__PT_REGS_CAST(x)->__PT_PARM3_REG)/(((unsigned long *)(x))[2])/g; s/(__PT_REGS_CAST(x)->__PT_PARM4_REG)/(((unsigned long *)(x))[3])/g; s/(__PT_REGS_CAST(x)->__PT_PARM5_REG)/(((unsigned long *)(x))[4])/g; s/(__PT_REGS_CAST(x)->__PT_RET_REG)/(((unsigned long *)(x))[14])/g; s/(__PT_REGS_CAST(x)->__PT_FP_REG)/(((unsigned long *)(x))[11])/g; s/(__PT_REGS_CAST(x)->__PT_RC_REG)/(((unsigned long *)(x))[0])/g; s/(__PT_REGS_CAST(x)->__PT_SP_REG)/(((unsigned long *)(x))[13])/g; s/(__PT_REGS_CAST(x)->__PT_IP_REG)/(((unsigned long *)(x))[15])/g'\'' {} +|g' package/luci-app-daed/daed/Makefile
           fi
 
-          rm -rf tmp
+          rm -rf tmp build_dir/toolchain-*/*binutils* toolchain/binutils/.built
           yes "" | make oldconfig || true
           make defconfig
           grep -q "CONFIG_TARGET_amlogic_meson8b=y" .config || { echo "ERROR: amlogic_meson8b target missing!"; exit 1; }
@@ -197,9 +197,9 @@ jobs:
         run: |
           unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH
           cd openwrt
-          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS" CXXFLAGS="-O2 -U_TIME_BITS"/g' toolchain/binutils/Makefile
-          make tools/install HOSTCFLAGS="-O2 -U_TIME_BITS" -j$(nproc) || { make tools/install HOSTCFLAGS="-O2 -U_TIME_BITS" -j1 V=s 2>&1 | tail -n 80; exit 1; }
-          make toolchain/install HOSTCFLAGS="-O2 -U_TIME_BITS" -j$(nproc) || { make toolchain/install HOSTCFLAGS="-O2 -U_TIME_BITS" -j1 V=s 2>&1 | tail -n 80; exit 1; }
+          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS"/g' toolchain/binutils/Makefile
+          make tools/install HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j$(nproc) || { make tools/install HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j1 V=s 2>&1 | tail -n 80; exit 1; }
+          make toolchain/install HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j$(nproc) || { make toolchain/install HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j1 V=s 2>&1 | tail -n 80; exit 1; }
 
       - name: 保存工具链缓存
         if: success() && steps.cache-toolchain.outputs.cache-hit != 'true'
@@ -208,25 +208,25 @@ jobs:
           path: |
             openwrt/staging_dir/toolchain-*
             openwrt/staging_dir/host*
-          key: lede-s805-toolchain-v8
+          key: lede-s805-toolchain-v9
 
       - name: 优先单独编译daed核心验证
         run: |
           cd openwrt
-          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS" CXXFLAGS="-O2 -U_TIME_BITS"/g' toolchain/binutils/Makefile
-          make target/linux/compile HOSTCFLAGS="-O2 -U_TIME_BITS" -j$(nproc) || { make target/linux/compile HOSTCFLAGS="-O2 -U_TIME_BITS" -j1 V=s 2>&1 | tail -n 100; exit 1; }
+          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS"/g' toolchain/binutils/Makefile
+          make target/linux/compile HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j$(nproc) || { make target/linux/compile HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j1 V=s 2>&1 | tail -n 100; exit 1; }
           ARM_PTRACE=$(find build_dir/target-arm_cortex-a5+vfpv4_musl_eabi/linux-* -maxdepth 5 -path "*/arch/arm/include/uapi/asm/ptrace.h" | head -n 1)
           mkdir -p /tmp/arm-inc/asm
           if [ -n "$ARM_PTRACE" ]; then
             cp -f "$ARM_PTRACE" /tmp/arm-inc/asm/ptrace.h
           fi
-          make package/luci-app-daed/daed/compile HOSTCFLAGS="-O2 -U_TIME_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make package/luci-app-daed/daed/compile HOSTCFLAGS="-O2 -U_TIME_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 120; exit 1; }
+          make package/luci-app-daed/daed/compile HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make package/luci-app-daed/daed/compile HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 120; exit 1; }
 
       - name: 编译完整固件
         id: compile
         run: |
           cd openwrt
-          make HOSTCFLAGS="-O2 -U_TIME_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make HOSTCFLAGS="-O2 -U_TIME_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 100; exit 1; }
+          make HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 100; exit 1; }
           echo "status=success" >> $GITHUB_OUTPUT
 
       - name: 打包晶晨 .burn.img 线刷包并整理文件
