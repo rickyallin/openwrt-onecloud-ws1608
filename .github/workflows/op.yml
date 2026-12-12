@@ -134,6 +134,8 @@ jobs:
           CONFIG_KERNEL_BPF_EVENTS=y
           CONFIG_KERNEL_DEBUG_INFO_BTF=y
           CONFIG_KERNEL_BPF_JIT=y
+          CONFIG_PACKAGE_v2ray-geoip=y
+          CONFIG_PACKAGE_v2ray-geosite=y
           # CONFIG_TARGET_ROOTFS_SQUASHFS is not set
           # CONFIG_TARGET_ROOTFS_EROFS is not set
           # CONFIG_USE_LLVM_BUILD is not set
@@ -166,6 +168,7 @@ jobs:
           fi
 
           if [ -f package/luci-app-daed/daed/Makefile ]; then
+            sed -i 's/+v2ray-geoip//g; s/+v2ray-geosite//g' package/luci-app-daed/daed/Makefile
             sed -i '/define Download\/daed-web/,/endef/d' package/luci-app-daed/daed/Makefile
             sed -i '/eval.*Download,daed-web/d' package/luci-app-daed/daed/Makefile
             sed -i '/tar.*daed-web/d' package/luci-app-daed/daed/Makefile
@@ -220,18 +223,124 @@ jobs:
           make CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 100; exit 1; }
           echo "status=success" >> $GITHUB_OUTPUT
 
-      - name: 整理文件
+      - name: 打包晶晨 .burn.img 线刷包并整理文件
         id: organize
         run: |
           gunzip openwrt/bin/targets/*/*/*.gz || true
-          for f in openwrt/bin/targets/*/*/*.img; do
-            xz -9 --threads=0 --compress "$f"
-          done
-          rm -rf openwrt/bin/targets/*/*/*.img
-          rm -rf openwrt/bin/targets/*/*/*.gz
-          cd openwrt/bin/targets/*/*
-          rm -rf packages *.buildinfo profiles.json *.manifest *.sha sha256sums
-          echo "FIRMWARE=$PWD" >> $GITHUB_ENV
+          RAW_IMG=$(ls openwrt/bin/targets/*/*/*.img | head -n 1)
+          OUT_DIR="$GITHUB_WORKSPACE/release_files"
+          mkdir -p "$OUT_DIR" /tmp/mnt_new_boot /tmp/mnt_base_boot
+
+          if [ -f "sh/ws1508_base_template.burn.img" ]; then
+            echo "=== 1. 解包 WS1508 底层引导模板 ==="
+            python3 - << 'PY'
+          import os, struct
+          os.makedirs("/tmp/aml_unpack", exist_ok=True)
+          with open("sh/ws1508_base_template.burn.img", "rb") as f:
+              hdr = f.read(64)
+              img_size, align, item_cnt = struct.unpack("<QII", hdr[12:28])
+              meta = []
+              for i in range(item_cnt):
+                  entry = f.read(576)
+                  offset, size = struct.unpack("<QQ", entry[16:32])
+                  itype = entry[32:288].split(b"\x00")[0].decode("utf-8", "ignore").strip()
+                  iname = entry[288:544].split(b"\x00")[0].decode("utf-8", "ignore").strip()
+                  fname = f"{iname}.{itype}" if itype else f"item_{i}"
+                  f.seek(offset)
+                  with open(f"/tmp/aml_unpack/{fname}", "wb") as out:
+                      out.write(f.read(size))
+                  meta.append((fname, iname, entry))
+              with open("/tmp/aml_unpack/_meta.bin", "wb") as mf:
+                  mf.write(hdr)
+                  for fname, iname, entry in meta:
+                      mf.write(struct.pack("<HH", len(fname), len(iname)) + fname.encode() + iname.encode() + entry)
+          PY
+
+            echo "=== 2. 挂载新编磁盘镜像提取内核、DTB 与 rootfs ==="
+            LOOP_DEV=$(sudo losetup --find --show --partscan "$RAW_IMG")
+            sudo mount "${LOOP_DEV}p1" /tmp/mnt_new_boot
+
+            simg2img /tmp/aml_unpack/boot.PARTITION /tmp/new_boot.img 2>/dev/null || cp /tmp/aml_unpack/boot.PARTITION /tmp/new_boot.img
+            sudo mount -o loop /tmp/new_boot.img /tmp/mnt_base_boot
+            mkdir -p /tmp/dtb_bak && sudo cp -a /tmp/mnt_base_boot/*.dtb /tmp/dtb_bak/ 2>/dev/null || true
+            sudo rm -rf /tmp/mnt_base_boot/*
+            sudo cp -a /tmp/mnt_new_boot/* /tmp/mnt_base_boot/
+            sudo cp -af /tmp/dtb_bak/*.dtb /tmp/mnt_base_boot/ 2>/dev/null || true
+            sync
+            sudo umount /tmp/mnt_base_boot
+            cp /tmp/new_boot.img /tmp/aml_unpack/boot.PARTITION
+
+            img2simg "${LOOP_DEV}p2" /tmp/aml_unpack/rootfs.PARTITION
+
+            sudo umount /tmp/mnt_new_boot
+            sudo losetup -d "$LOOP_DEV"
+
+            echo "=== 3. 封装为带取反 CRC32 校验的 WS1508 专用 .burn.img ==="
+            BURN_NAME="WS1508-ImmortalWrt-Daed-${{ env.tag }}.burn.img"
+            BURN_PATH="$OUT_DIR/$BURN_NAME"
+
+            python3 - "$BURN_PATH" << 'PY'
+          import sys, os, struct, zlib
+
+          out_img = sys.argv[1]
+          with open("/tmp/aml_unpack/_meta.bin", "rb") as mf:
+              hdr = bytearray(mf.read(64))
+              align, item_cnt = struct.unpack("<II", hdr[20:28])
+              align = align or 4
+              entries = []
+              for _ in range(item_cnt):
+                  flen, nlen = struct.unpack("<HH", mf.read(4))
+                  fname = mf.read(flen).decode()
+                  iname = mf.read(nlen).decode()
+                  entry = bytearray(mf.read(576))
+                  entries.append((fname, iname, entry))
+
+          cur_off = 64 + 576 * item_cnt
+          if cur_off % align:
+              cur_off += align - (cur_off % align)
+
+          new_entries = []
+          for fname, iname, entry in entries:
+              fpath = f"/tmp/aml_unpack/{fname}"
+              fsize = os.path.getsize(fpath)
+              struct.pack_into("<QQ", entry, 16, cur_off, fsize)
+              new_entries.append((fpath, cur_off, fsize, entry))
+              cur_off += fsize
+              if cur_off % align:
+                  cur_off += align - (cur_off % align)
+
+          struct.pack_into("<Q", hdr, 12, cur_off)
+          with open(out_img, "w+b") as out:
+              out.write(hdr)
+              for _, _, _, entry in new_entries:
+                  out.write(entry)
+              for fpath, off, fsize, _ in new_entries:
+                  out.seek(off)
+                  with open(fpath, "rb") as inf:
+                      while True:
+                          buf = inf.read(4 * 1024 * 1024)
+                          if not buf: break
+                          out.write(buf)
+              out.truncate(cur_off)
+
+              out.seek(4)
+              crc = 0
+              while True:
+                  chunk = out.read(4 * 1024 * 1024)
+                  if not chunk: break
+                  crc = zlib.crc32(chunk, crc)
+              inv_crc = (~crc) & 0xffffffff
+              out.seek(0)
+              out.write(struct.pack("<I", inv_crc))
+              print(f"封装完成: {out_img} ({cur_off} bytes, CRC32={hex(inv_crc)})")
+          PY
+          else
+            echo "WARNING: sh/ws1508_base_template.burn.img 未找到，跳过线刷包封装，仅上传磁盘镜像。"
+          fi
+
+          xz -9 --threads=0 --compress "$RAW_IMG"
+          cp openwrt/bin/targets/*/*/*.img.xz "$OUT_DIR/"
+          echo "FIRMWARE=$OUT_DIR" >> $GITHUB_ENV
 
       - name: 上传固件到Releases
         uses: softprops/action-gh-release@v2.1.0
@@ -242,9 +351,11 @@ jobs:
           files: ${{ env.FIRMWARE }}/*
           body: |
             ====================固件信息=======================
+             机型：赚钱宝 Pro (WS1508)
              源码：${{ env.REPO_URL }}
              静态IP：${{ github.event.inputs.OP_IP }}
              DHCP状态：${{ github.event.inputs.ENABLE_DHCP }}
              插件：${{ github.event.inputs.CUSTOM_PLUGINS }}
              定制作者：${{ github.event.inputs.OP_author }}
              默认密码：password
+             线刷包：WS1508-ImmortalWrt-Daed-${{ env.tag }}.burn.img（导入 USB Burning Tool 时请取消勾选"擦除 bootloader"）
