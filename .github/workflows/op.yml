@@ -162,19 +162,12 @@ jobs:
             sed -i 's|CLANG:=.*|CLANG:=/usr/bin/clang|g' include/bpf.mk
           fi
 
-          # 清理外部 web 下载依赖，并通过标准 OpenWrt Hooks/Prepare/Post 钩子写入非空 web/index.html 与 ARM 寄存器补丁
+          # 直接在 daed/Makefile 的 Build/Prepare 末尾与 Build/Compile 开头插入 web/index.html 与 ARM 头文件修正
           if [ -f package/luci-app-daed/daed/Makefile ]; then
             sed -i '/define Download\/daed-web/,/endef/d' package/luci-app-daed/daed/Makefile
             sed -i '/eval.*Download,daed-web/d' package/luci-app-daed/daed/Makefile
             sed -i '/tar.*daed-web/d' package/luci-app-daed/daed/Makefile
-            cat << 'EOF' >> package/luci-app-daed/daed/Makefile
-
-          define Hooks/Prepare/Post
-          	mkdir -p $(PKG_BUILD_DIR)/webrender/web
-          	echo "<html><body>daed</body></html>" > $(PKG_BUILD_DIR)/webrender/web/index.html
-          	find $(PKG_BUILD_DIR) -name "bpf_tracing.h" -exec sed -i 's/(__PT_REGS_CAST(x)->__PT_PARM1_REG)/(((unsigned long *)(x))[0])/g; s/(__PT_REGS_CAST(x)->__PT_PARM2_REG)/(((unsigned long *)(x))[1])/g; s/(__PT_REGS_CAST(x)->__PT_PARM3_REG)/(((unsigned long *)(x))[2])/g; s/(__PT_REGS_CAST(x)->__PT_PARM4_REG)/(((unsigned long *)(x))[3])/g; s/(__PT_REGS_CAST(x)->__PT_PARM5_REG)/(((unsigned long *)(x))[4])/g; s/(__PT_REGS_CAST(x)->__PT_RET_REG)/(((unsigned long *)(x))[14])/g; s/(__PT_REGS_CAST(x)->__PT_FP_REG)/(((unsigned long *)(x))[11])/g; s/(__PT_REGS_CAST(x)->__PT_RC_REG)/(((unsigned long *)(x))[0])/g; s/(__PT_REGS_CAST(x)->__PT_SP_REG)/(((unsigned long *)(x))[13])/g; s/(__PT_REGS_CAST(x)->__PT_IP_REG)/(((unsigned long *)(x))[15])/g' {} +
-          endef
-          EOF
+            sed -i 's|define Build/Compile|define Build/Compile\n\tmkdir -p $(PKG_BUILD_DIR)/webrender/web \&\& echo "<html><body>daed</body></html>" > $(PKG_BUILD_DIR)/webrender/web/index.html\n\tfind $(PKG_BUILD_DIR) -name "bpf_tracing.h" -exec sed -i '\''s/(__PT_REGS_CAST(x)->__PT_PARM1_REG)/(((unsigned long *)(x))[0])/g; s/(__PT_REGS_CAST(x)->__PT_PARM2_REG)/(((unsigned long *)(x))[1])/g; s/(__PT_REGS_CAST(x)->__PT_PARM3_REG)/(((unsigned long *)(x))[2])/g; s/(__PT_REGS_CAST(x)->__PT_PARM4_REG)/(((unsigned long *)(x))[3])/g; s/(__PT_REGS_CAST(x)->__PT_PARM5_REG)/(((unsigned long *)(x))[4])/g; s/(__PT_REGS_CAST(x)->__PT_RET_REG)/(((unsigned long *)(x))[14])/g; s/(__PT_REGS_CAST(x)->__PT_FP_REG)/(((unsigned long *)(x))[11])/g; s/(__PT_REGS_CAST(x)->__PT_RC_REG)/(((unsigned long *)(x))[0])/g; s/(__PT_REGS_CAST(x)->__PT_SP_REG)/(((unsigned long *)(x))[13])/g; s/(__PT_REGS_CAST(x)->__PT_IP_REG)/(((unsigned long *)(x))[15])/g'\'' {} +|g' package/luci-app-daed/daed/Makefile
           fi
 
           rm -rf tmp
