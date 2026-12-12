@@ -162,7 +162,6 @@ jobs:
             sed -i 's|CLANG:=.*|CLANG:=/usr/bin/clang|g' include/bpf.mk
           fi
 
-          # 移除 daed/Makefile 中对外部 web 前端资源包的强校验下载依赖，改用后续自动补全
           if [ -f package/luci-app-daed/daed/Makefile ]; then
             sed -i '/define Download\/daed-web/,/endef/d' package/luci-app-daed/daed/Makefile
             sed -i '/eval.*Download,daed-web/d' package/luci-app-daed/daed/Makefile
@@ -209,13 +208,18 @@ jobs:
             sudo cp -f "$ARM_PTRACE" /usr/include/asm/ptrace.h 2>/dev/null || true
           fi
           make package/luci-app-daed/daed/prepare -j1 V=s || true
+          # 定位 webrender.go 所在目录并写入 web/index.html，同时防止 Makefile 清理 web 目录
+          sed -i 's|rm -rf.*webrender/web.*||g' package/luci-app-daed/daed/Makefile
+          curl -fsSL https://github.com/daeuniverse/daed/releases/latest/download/daed-web.tar.gz -o /tmp/daed-web.tar.gz || true
+          for wr in $(find build_dir/target-arm_cortex-a5+vfpv4_musl_eabi/daed-* -name "webrender.go" -exec dirname {} \;); do
+            mkdir -p "$wr/web"
+            if [ -s /tmp/daed-web.tar.gz ]; then
+              tar -xzf /tmp/daed-web.tar.gz -C "$wr/web" || true
+            fi
+            [ -z "$(ls -A "$wr/web")" ] && echo "<html><body>daed</body></html>" > "$wr/web/index.html"
+          done
           DAED_DIR=$(find build_dir/target-arm_cortex-a5+vfpv4_musl_eabi -maxdepth 1 -type d -name "daed-*" | head -n 1)
-          if [ -n "$DAED_DIR" ]; then
-            WEBRENDER_WEB=$(find "$DAED_DIR" -type d -name "webrender" | head -n 1)/web
-            mkdir -p "$WEBRENDER_WEB"
-            curl -fsSL https://github.com/daeuniverse/daed/releases/latest/download/daed-web.tar.gz -o /tmp/daed-web.tar.gz && tar -xzf /tmp/daed-web.tar.gz -C "$WEBRENDER_WEB" || echo "<html><body>daed</body></html>" > "$WEBRENDER_WEB/index.html"
-            touch "$DAED_DIR/.prepared"
-          fi
+          [ -n "$DAED_DIR" ] && touch "$DAED_DIR/.prepared"
           make package/luci-app-daed/daed/compile CLANG="/usr/bin/clang" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make package/luci-app-daed/daed/compile CLANG="/usr/bin/clang" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 120; exit 1; }
 
       - name: 编译完整固件
