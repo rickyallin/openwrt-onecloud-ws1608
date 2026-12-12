@@ -103,9 +103,9 @@ jobs:
           path: |
             openwrt/staging_dir/toolchain-*
             openwrt/staging_dir/host*
-          key: lede-s805-toolchain-v7
+          key: lede-s805-toolchain-v8
           restore-keys: |
-            lede-s805-toolchain-v7
+            lede-s805-toolchain-v8
 
       - name: 更新feeds与S805_amlogic内核确认
         run: |
@@ -158,6 +158,7 @@ jobs:
           done
 
           cd openwrt
+          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS" CXXFLAGS="-O2 -U_TIME_BITS"/g' toolchain/binutils/Makefile
           sed -i 's/tools-$(CONFIG_TARGET_ROOTFS_EROFS) += erofs-utils/# disabled erofs-utils/g' tools/Makefile
           sed -i '/erofs-utils/d' tools/Makefile
           sed -i '/llvm-bpf/d' tools/Makefile
@@ -193,8 +194,9 @@ jobs:
         run: |
           unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH
           cd openwrt
-          make tools/install -j$(nproc) || { make tools/install -j1 V=s 2>&1 | tail -n 80; exit 1; }
-          make toolchain/install -j$(nproc) || { make toolchain/install -j1 V=s 2>&1 | tail -n 80; exit 1; }
+          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS" CXXFLAGS="-O2 -U_TIME_BITS"/g' toolchain/binutils/Makefile
+          make tools/install HOSTCFLAGS="-O2 -U_TIME_BITS" -j$(nproc) || { make tools/install HOSTCFLAGS="-O2 -U_TIME_BITS" -j1 V=s 2>&1 | tail -n 80; exit 1; }
+          make toolchain/install HOSTCFLAGS="-O2 -U_TIME_BITS" -j$(nproc) || { make toolchain/install HOSTCFLAGS="-O2 -U_TIME_BITS" -j1 V=s 2>&1 | tail -n 80; exit 1; }
 
       - name: 保存工具链缓存
         if: success() && steps.cache-toolchain.outputs.cache-hit != 'true'
@@ -203,24 +205,25 @@ jobs:
           path: |
             openwrt/staging_dir/toolchain-*
             openwrt/staging_dir/host*
-          key: lede-s805-toolchain-v7
+          key: lede-s805-toolchain-v8
 
       - name: 优先单独编译daed核心验证
         run: |
           cd openwrt
-          make target/linux/compile -j$(nproc) || { make target/linux/compile -j1 V=s 2>&1 | tail -n 100; exit 1; }
+          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS" CXXFLAGS="-O2 -U_TIME_BITS"/g' toolchain/binutils/Makefile
+          make target/linux/compile HOSTCFLAGS="-O2 -U_TIME_BITS" -j$(nproc) || { make target/linux/compile HOSTCFLAGS="-O2 -U_TIME_BITS" -j1 V=s 2>&1 | tail -n 100; exit 1; }
           ARM_PTRACE=$(find build_dir/target-arm_cortex-a5+vfpv4_musl_eabi/linux-* -maxdepth 5 -path "*/arch/arm/include/uapi/asm/ptrace.h" | head -n 1)
           mkdir -p /tmp/arm-inc/asm
           if [ -n "$ARM_PTRACE" ]; then
             cp -f "$ARM_PTRACE" /tmp/arm-inc/asm/ptrace.h
           fi
-          make package/luci-app-daed/daed/compile CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make package/luci-app-daed/daed/compile CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 120; exit 1; }
+          make package/luci-app-daed/daed/compile HOSTCFLAGS="-O2 -U_TIME_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make package/luci-app-daed/daed/compile HOSTCFLAGS="-O2 -U_TIME_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 120; exit 1; }
 
       - name: 编译完整固件
         id: compile
         run: |
           cd openwrt
-          make CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 100; exit 1; }
+          make HOSTCFLAGS="-O2 -U_TIME_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make HOSTCFLAGS="-O2 -U_TIME_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 100; exit 1; }
           echo "status=success" >> $GITHUB_OUTPUT
 
       - name: 打包晶晨 .burn.img 线刷包并整理文件
@@ -263,12 +266,17 @@ jobs:
             simg2img /tmp/aml_unpack/boot.PARTITION /tmp/new_boot.img 2>/dev/null || cp /tmp/aml_unpack/boot.PARTITION /tmp/new_boot.img
             sudo mount -o loop /tmp/new_boot.img /tmp/mnt_base_boot
             mkdir -p /tmp/dtb_bak && sudo cp -a /tmp/mnt_base_boot/*.dtb /tmp/dtb_bak/ 2>/dev/null || true
+            [ -f /tmp/mnt_base_boot/dtb ] && [ ! -d /tmp/mnt_base_boot/dtb ] && sudo cp -a /tmp/mnt_base_boot/dtb /tmp/dtb_bak/dtb_single
             sudo rm -rf /tmp/mnt_base_boot/*
             sudo cp -a /tmp/mnt_new_boot/* /tmp/mnt_base_boot/
             sudo cp -af /tmp/dtb_bak/*.dtb /tmp/mnt_base_boot/ 2>/dev/null || true
+            if [ -f /tmp/dtb_bak/dtb_single ]; then
+              find /tmp/mnt_base_boot -iname "*.dtb" -exec sudo cp -f /tmp/dtb_bak/dtb_single {} \;
+              [ -f /tmp/mnt_base_boot/dtb ] && [ ! -d /tmp/mnt_base_boot/dtb ] && sudo cp -f /tmp/dtb_bak/dtb_single /tmp/mnt_base_boot/dtb
+            fi
             sync
             sudo umount /tmp/mnt_base_boot
-            cp /tmp/new_boot.img /tmp/aml_unpack/boot.PARTITION
+            img2simg /tmp/new_boot.img /tmp/aml_unpack/boot.PARTITION
 
             img2simg "${LOOP_DEV}p2" /tmp/aml_unpack/rootfs.PARTITION
 
@@ -280,7 +288,7 @@ jobs:
             BURN_PATH="$OUT_DIR/$BURN_NAME"
 
             python3 - "$BURN_PATH" << 'PY'
-          import sys, os, struct, zlib
+          import sys, os, struct, zlib, hashlib
 
           out_img = sys.argv[1]
           with open("/tmp/aml_unpack/_meta.bin", "rb") as mf:
@@ -294,6 +302,19 @@ jobs:
                   iname = mf.read(nlen).decode()
                   entry = bytearray(mf.read(576))
                   entries.append((fname, iname, entry))
+
+          for part in ("boot", "rootfs"):
+              pfile = f"/tmp/aml_unpack/{part}.PARTITION"
+              vfile = f"/tmp/aml_unpack/{part}.VERIFY"
+              if os.path.exists(pfile) and os.path.exists(vfile):
+                  h = hashlib.sha1()
+                  with open(pfile, "rb") as pf:
+                      while True:
+                          b = pf.read(1024 * 1024)
+                          if not b: break
+                          h.update(b)
+                  with open(vfile, "wb") as vf:
+                      vf.write(f"sha1sum {h.hexdigest()}\n".encode("ascii"))
 
           cur_off = 64 + 576 * item_cnt
           if cur_off % align:
@@ -358,4 +379,4 @@ jobs:
              插件：${{ github.event.inputs.CUSTOM_PLUGINS }}
              定制作者：${{ github.event.inputs.OP_author }}
              默认密码：password
-             线刷包：WS1508-ImmortalWrt-Daed-${{ env.tag }}.burn.img（导入 USB Burning Tool 时请取消勾选"擦除 bootloader"）
+             线刷包：WS1508-ImmortalWrt-Daed-${{ env.tag }}.burn.img（导入 USB Burning Tool V2.2.4 时请勾选"普通擦除"、取消勾选"擦除 bootloader"）
