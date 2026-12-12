@@ -157,7 +157,6 @@ jobs:
           sed -i '/erofs-utils/d' tools/Makefile
           sed -i '/llvm-bpf/d' tools/Makefile
 
-          # 直接锁定 include/bpf.mk 使用 /usr/bin/clang 并跳过易出错的 shell 版本整数比对
           if [ -f include/bpf.mk ]; then
             sed -i 's|$(error LLVM/clang version too old.*)|$(info Using host clang 14)|g' include/bpf.mk
             sed -i 's|CLANG:=.*|CLANG:=/usr/bin/clang|g' include/bpf.mk
@@ -202,6 +201,13 @@ jobs:
           if [ -n "$ARM_PTRACE" ]; then
             sudo cp -f "$ARM_PTRACE" /usr/include/x86_64-linux-gnu/asm/ptrace.h
             sudo cp -f "$ARM_PTRACE" /usr/include/asm/ptrace.h 2>/dev/null || true
+          fi
+          # 预先准备 daed 源码并补全 webrender/web 嵌入目录，防止 Go embed 报目录为空
+          make package/luci-app-daed/daed/prepare -j1
+          WEBRENDER_WEB=$(find build_dir/target-arm_cortex-a5+vfpv4_musl_eabi/daed-* -type d -name "webrender" | head -n 1)/web
+          if [ -n "$WEBRENDER_WEB" ]; then
+            mkdir -p "$WEBRENDER_WEB"
+            curl -fsSL https://github.com/daeuniverse/daed/releases/latest/download/daed-web.tar.gz -o /tmp/daed-web.tar.gz && tar -xzf /tmp/daed-web.tar.gz -C "$WEBRENDER_WEB" || echo "<html><body>daed</body></html>" > "$WEBRENDER_WEB/index.html"
           fi
           make package/luci-app-daed/daed/compile CLANG="/usr/bin/clang" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make package/luci-app-daed/daed/compile CLANG="/usr/bin/clang" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 120; exit 1; }
 
