@@ -258,22 +258,33 @@ jobs:
           fi
 
           gunzip -c "$GZ_IMG" > /tmp/ws1608_raw.img
-          LOOP_DEV=$(sudo losetup --find --show --partscan /tmp/ws1608_raw.img)
-          sudo partprobe "$LOOP_DEV" 2>/dev/null || true
-          sleep 1
+          PART_INFO=$(parted -s /tmp/ws1608_raw.img unit B print)
+          echo "$PART_INFO"
 
-          if [ -b "${LOOP_DEV}p2" ]; then
-            sudo mount "${LOOP_DEV}p1" /tmp/mnt_new_boot
+          P1_START=$(echo "$PART_INFO" | awk '$1=="1"{gsub(/B/,"",$2); print $2}')
+          P1_SIZE=$(echo "$PART_INFO" | awk '$1=="1"{gsub(/B/,"",$4); print $4}')
+          P2_START=$(echo "$PART_INFO" | awk '$1=="2"{gsub(/B/,"",$2); print $2}')
+          P2_SIZE=$(echo "$PART_INFO" | awk '$1=="2"{gsub(/B/,"",$4); print $4}')
+
+          if [ -n "$P2_START" ]; then
+            echo "提取双分区镜像: boot(offset=$P1_START, size=$P1_SIZE), rootfs(offset=$P2_START, size=$P2_SIZE)"
+            dd if=/tmp/ws1608_raw.img of=/tmp/raw_p1.img bs=1M skip=$((P1_START/1048576)) count=$((P1_SIZE/1048576)) iflag=skip_bytes,count_bytes
+            dd if=/tmp/ws1608_raw.img of=/tmp/raw_p2.img bs=1M skip=$((P2_START/1048576)) count=$((P2_SIZE/1048576)) iflag=skip_bytes,count_bytes
+
+            sudo mount -o loop /tmp/raw_p1.img /tmp/mnt_new_boot
             dd if=/dev/zero of=/tmp/new_boot.img bs=1M count=64
             mkfs.vfat -n BOOT /tmp/new_boot.img
             sudo mount -o loop /tmp/new_boot.img /tmp/mnt_base_boot
             sudo cp -a /tmp/mnt_new_boot/* /tmp/mnt_base_boot/
             sync
             sudo umount /tmp/mnt_base_boot /tmp/mnt_new_boot
+
             img2simg /tmp/new_boot.img /tmp/aml_unpack/boot.PARTITION
-            img2simg "${LOOP_DEV}p2" /tmp/aml_unpack/rootfs.PARTITION
-          elif [ -b "${LOOP_DEV}p1" ]; then
-            sudo mount "${LOOP_DEV}p1" /tmp/mnt_new_boot
+            img2simg /tmp/raw_p2.img /tmp/aml_unpack/rootfs.PARTITION
+          elif [ -n "$P1_START" ]; then
+            echo "提取单分区镜像: offset=$P1_START, size=$P1_SIZE"
+            dd if=/tmp/ws1608_raw.img of=/tmp/raw_p1.img bs=1M skip=$((P1_START/1048576)) count=$((P1_SIZE/1048576)) iflag=skip_bytes,count_bytes
+            sudo mount -o loop /tmp/raw_p1.img /tmp/mnt_new_boot
             dd if=/dev/zero of=/tmp/new_boot.img bs=1M count=64
             mkfs.vfat -n BOOT /tmp/new_boot.img
             sudo mount -o loop /tmp/new_boot.img /tmp/mnt_base_boot
@@ -281,14 +292,13 @@ jobs:
             sync
             sudo umount /tmp/mnt_base_boot /tmp/mnt_new_boot
             img2simg /tmp/new_boot.img /tmp/aml_unpack/boot.PARTITION
-            img2simg "${LOOP_DEV}p1" /tmp/aml_unpack/rootfs.PARTITION
+            img2simg /tmp/raw_p1.img /tmp/aml_unpack/rootfs.PARTITION
           else
             img2simg /tmp/ws1608_raw.img /tmp/aml_unpack/rootfs.PARTITION
             dd if=/dev/zero of=/tmp/new_boot.img bs=1M count=64
             mkfs.vfat -n BOOT /tmp/new_boot.img
             img2simg /tmp/new_boot.img /tmp/aml_unpack/boot.PARTITION
           fi
-          sudo losetup -d "$LOOP_DEV"
 
           if [ -s "$ONECLOUD_UBOOT" ]; then
             BURN_NAME="WS1608-OneCloud-ImmortalWrt-Daed-${{ env.tag }}.burn.img"
