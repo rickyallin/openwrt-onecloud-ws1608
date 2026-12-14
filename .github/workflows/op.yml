@@ -268,8 +268,27 @@ jobs:
 
           if [ -n "$P2_START" ]; then
             echo "提取双分区镜像: boot(offset=$P1_START, size=$P1_SIZE), rootfs(offset=$P2_START, size=$P2_SIZE)"
-            dd if=/tmp/ws1608_raw.img of=/tmp/raw_p1.img bs=1M skip=$((P1_START/1048576)) count=$((P1_SIZE/1048576)) iflag=skip_bytes,count_bytes
-            dd if=/tmp/ws1608_raw.img of=/tmp/raw_p2.img bs=1M skip=$((P2_START/1048576)) count=$((P2_SIZE/1048576)) iflag=skip_bytes,count_bytes
+            python3 -c '
+          import sys
+          src, out1, off1, sz1, out2, off2, sz2 = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5], int(sys.argv[6]), int(sys.argv[7])
+          with open(src, "rb") as f:
+              f.seek(off1)
+              with open(out1, "wb") as o1:
+                  rem = sz1
+                  while rem > 0:
+                      chunk = f.read(min(4*1024*1024, rem))
+                      if not chunk: break
+                      o1.write(chunk)
+                      rem -= len(chunk)
+              f.seek(off2)
+              with open(out2, "wb") as o2:
+                  rem = sz2
+                  while rem > 0:
+                      chunk = f.read(min(4*1024*1024, rem))
+                      if not chunk: break
+                      o2.write(chunk)
+                      rem -= len(chunk)
+          ' /tmp/ws1608_raw.img /tmp/raw_p1.img "$P1_START" "$P1_SIZE" /tmp/raw_p2.img "$P2_START" "$P2_SIZE"
 
             sudo mount -o loop /tmp/raw_p1.img /tmp/mnt_new_boot
             dd if=/dev/zero of=/tmp/new_boot.img bs=1M count=64
@@ -283,7 +302,20 @@ jobs:
             img2simg /tmp/raw_p2.img /tmp/aml_unpack/rootfs.PARTITION
           elif [ -n "$P1_START" ]; then
             echo "提取单分区镜像: offset=$P1_START, size=$P1_SIZE"
-            dd if=/tmp/ws1608_raw.img of=/tmp/raw_p1.img bs=1M skip=$((P1_START/1048576)) count=$((P1_SIZE/1048576)) iflag=skip_bytes,count_bytes
+            python3 -c '
+          import sys
+          src, out1, off1, sz1 = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+          with open(src, "rb") as f:
+              f.seek(off1)
+              with open(out1, "wb") as o1:
+                  rem = sz1
+                  while rem > 0:
+                      chunk = f.read(min(4*1024*1024, rem))
+                      if not chunk: break
+                      o1.write(chunk)
+                      rem -= len(chunk)
+          ' /tmp/ws1608_raw.img /tmp/raw_p1.img "$P1_START" "$P1_SIZE"
+
             sudo mount -o loop /tmp/raw_p1.img /tmp/mnt_new_boot
             dd if=/dev/zero of=/tmp/new_boot.img bs=1M count=64
             mkfs.vfat -n BOOT /tmp/new_boot.img
