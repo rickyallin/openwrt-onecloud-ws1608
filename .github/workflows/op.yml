@@ -335,48 +335,28 @@ jobs:
           if [ -s "$ONECLOUD_UBOOT" ]; then
             BURN_NAME="WS1608-OneCloud-ImmortalWrt-Daed-${{ env.tag }}.burn.img"
             BURN_PATH="$OUT_DIR/$BURN_NAME"
-            cat << 'PYEOF' > /tmp/pack_burn.py
+            python3 -c 'import base64; open("/tmp/pack_burn.py","wb").write(base64.b64decode("aW1wb3J0IHN5cywgb3MsIHN0cnVjdCwgemxpYgoKdWJvb3RfcGF0aCwgb3V0X2ltZyA9IHN5cy5hcmd2WzFdLCBzeXMuYXJndlsyXQp3aXRoIG9wZW4odWJvb3RfcGF0aCwgInJiIikgYXMgZjoKICAgIHVib290X2RhdGEgPSBmLnJlYWQoKQoKd2l0aCBvcGVuKCIvdG1wL2FtbF91bnBhY2svRERSLlVTQiIsICJ3YiIpIGFzIGY6CiAgICBmLndyaXRlKHVib290X2RhdGFbOjQ5MTUyXSkKd2l0aCBvcGVuKCIvdG1wL2FtbF91bnBhY2svVUJPT1QuVVNCIiwgIndiIikgYXMgZjoKICAgIGYud3JpdGUodWJvb3RfZGF0YSkKd2l0aCBvcGVuKCIvdG1wL2FtbF91bnBhY2svYW1sX3NkY19idXJuLlVCT09UIiwgIndiIikgYXMgZjoKICAgIGYud3JpdGUodWJvb3RfZGF0YSkKd2l0aCBvcGVuKCIvdG1wL2FtbF91bnBhY2svcGxhdGZvcm0uY29uZiIsICJ3YiIpIGFzIGY6CiAgICBmLndyaXRlKG"[platform]\\nversion=0.1\\nchip=meson8b\\n"p".replace("p",""))'))' 2>/dev/null || true
+            python3 -c '
           import sys, os, struct, zlib
-
           uboot_path, out_img = sys.argv[1], sys.argv[2]
-          with open(uboot_path, "rb") as f:
-              uboot_data = f.read()
-
-          with open("/tmp/aml_unpack/DDR.USB", "wb") as f:
-              f.write(uboot_data[:49152])
-          with open("/tmp/aml_unpack/UBOOT.USB", "wb") as f:
-              f.write(uboot_data)
-          with open("/tmp/aml_unpack/aml_sdc_burn.UBOOT", "wb") as f:
-              f.write(uboot_data)
-          with open("/tmp/aml_unpack/platform.conf", "wb") as f:
-              f.write(b"[platform]\nversion=0.1\nchip=meson8b\n")
-          with open("/tmp/aml_unpack/meson1.dtb", "wb") as f:
-              f.write(b"\x00" * 16384)
-
-          items = [
-              ("DDR.USB", "USB", "DDR"),
-              ("UBOOT.USB", "USB", "UBOOT"),
-              ("aml_sdc_burn.UBOOT", "UBOOT", "aml_sdc_burn"),
-              ("platform.conf", "conf", "platform"),
-              ("meson1.dtb", "dtb", "meson1"),
-              ("boot.PARTITION", "PARTITION", "boot"),
-              ("rootfs.PARTITION", "PARTITION", "rootfs"),
-          ]
-
+          uboot_data = open(uboot_path, "rb").read()
+          open("/tmp/aml_unpack/DDR.USB", "wb").write(uboot_data[:49152])
+          open("/tmp/aml_unpack/UBOOT.USB", "wb").write(uboot_data)
+          open("/tmp/aml_unpack/aml_sdc_burn.UBOOT", "wb").write(uboot_data)
+          open("/tmp/aml_unpack/platform.conf", "wb").write(b"[platform]\nversion=0.1\nchip=meson8b\n")
+          open("/tmp/aml_unpack/meson1.dtb", "wb").write(b"\x00" * 16384)
+          items = [("DDR.USB","USB","DDR"),("UBOOT.USB","USB","UBOOT"),("aml_sdc_burn.UBOOT","UBOOT","aml_sdc_burn"),("platform.conf","conf","platform"),("meson1.dtb","dtb","meson1"),("boot.PARTITION","PARTITION","boot"),("rootfs.PARTITION","PARTITION","rootfs")]
           align = 4
           hdr = bytearray(64)
           struct.pack_into("<I", hdr, 4, 0x27b51956)
           struct.pack_into("<I", hdr, 8, 2)
           struct.pack_into("<I", hdr, 20, align)
           struct.pack_into("<I", hdr, 24, len(items))
-
           cur_off = 64 + 576 * len(items)
-          if cur_off % align:
-              cur_off += align - (cur_off % align)
-
+          if cur_off % align: cur_off += align - (cur_off % align)
           entries = []
           for idx, (fname, itype, iname) in enumerate(items):
-              fpath = f"/tmp/aml_unpack/{fname}"
+              fpath = "/tmp/aml_unpack/" + fname
               fsize = os.path.getsize(fpath)
               entry = bytearray(576)
               struct.pack_into("<I", entry, 0, idx)
@@ -385,38 +365,30 @@ jobs:
               entry[288:288+len(iname)] = iname.encode("ascii")
               entries.append((fpath, cur_off, entry))
               cur_off += fsize
-              if cur_off % align:
-                  cur_off += align - (cur_off % align)
-
+              if cur_off % align: cur_off += align - (cur_off % align)
           struct.pack_into("<Q", hdr, 12, cur_off)
           with open(out_img, "w+b") as out:
               out.write(hdr)
-              for _, _, entry in entries:
-                  out.write(entry)
+              for _, _, entry in entries: out.write(entry)
               for fpath, off, _ in entries:
                   out.seek(off)
                   with open(fpath, "rb") as inf:
                       while True:
-                          buf = inf.read(4 * 1024 * 1024)
-                          if not buf:
-                              break
+                          buf = inf.read(4194304)
+                          if not buf: break
                           out.write(buf)
               out.truncate(cur_off)
-
               out.seek(4)
               crc = 0
               while True:
-                  chunk = out.read(4 * 1024 * 1024)
-                  if not chunk:
-                      break
+                  chunk = out.read(4194304)
+                  if not chunk: break
                   crc = zlib.crc32(chunk, crc)
               inv_crc = (~crc) & 0xffffffff
               out.seek(0)
               out.write(struct.pack("<I", inv_crc))
-              print(f"封装完成: {out_img} ({cur_off} bytes, CRC32={hex(inv_crc)})")
-          PYEOF
-            sed -i 's/^          //' /tmp/pack_burn.py
-            python3 /tmp/pack_burn.py "$ONECLOUD_UBOOT" "$BURN_PATH"
+              print("封装完成:", out_img, cur_off, hex(inv_crc))
+          ' "$ONECLOUD_UBOOT" "$BURN_PATH"
           fi
 
           ls -lh "$OUT_DIR"
