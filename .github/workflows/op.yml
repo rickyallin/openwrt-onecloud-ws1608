@@ -1,367 +1,83 @@
-name: openwrt-ws1608
-
-on:
-  repository_dispatch:
-  workflow_dispatch:
-    inputs:
-      ENABLE_DHCP:
-        description: '是否开启DHCP'
-        required: false
-        default: 'false'
-        type: boolean
-
-      OP_IP:
-        description: '静态IP地址'
-        required: false
-        default: '192.168.5.248'
-        type: string
-
-      OP_rootfs:
-        description: '预设镜像大小(MB)'
-        required: false
-        default: '1024'
-        type: string
-
-      OP_author:
-        description: '定制作者'
-        required: false
-        default: 'Ricky'
-        type: string
-
-      CUSTOM_PLUGINS:
-        description: '自定义插件名称，用空格分隔'
-        required: false
-        default: 'daed luci-app-daed luci-i18n-daed-zh-cn'
-        type: string
-
-permissions:
-  contents: write
-
-env:
-  DIY_P1_SH: sh/op.sh
-
-jobs:
-  build_firmware:
-    name: 编译固件 - ${{ matrix.device }} - ${{ matrix.source }}
-    runs-on: ubuntu-22.04
-    strategy:
-      matrix:
-        device: ["玩客云-WS1608"]
-        source: ["lede-amlogic"]
-        include:
-          - device: "玩客云-WS1608"
-            config: "CONFIG_TARGET_amlogic_meson8b_DEVICE_thunder-onecloud=y"
-
-    steps:
-      - name: 检查分支
-        uses: actions/checkout@v4
-
-      - name: 释放冗余镜像空间
-        run: |
-          sudo docker image prune -a -f || true
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -Th
-
-      - name: 编译环境
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y tar img2simg build-essential flex bison cmake g++ gawk gcc-multilib g++-multilib gettext git libfuse-dev libncurses5-dev libssl-dev liblz4-dev python3 python3-pip python3-ply python3-distutils python3-pyelftools rsync unzip zlib1g-dev file wget subversion patch upx-ucl autoconf automake curl asciidoc binutils bzip2 lib32gcc-s1 libc6-dev-i386 uglifyjs msmtp texinfo libreadline-dev libglib2.0-dev xmlto libelf-dev libtool autopoint antlr3 gperf ccache swig coreutils haveged scons libpython3-dev rename qemu-utils dwarves clang llvm
-          sudo apt-get clean
-          git config --global user.name 'GitHub Actions' && git config --global user.email 'noreply@github.com'
-          sudo timedatectl set-timezone 'Asia/Shanghai'
-          sudo mkdir -p /workdir
-          sudo chown $USER:$GROUPS /workdir
-          df -Th
-
-      - name: 设置环境变量
-        run: |
-          TAG="$(date +'%Y%m%d')-$(openssl rand -hex 3)"
-          echo "tag=$TAG" >> $GITHUB_ENV
-          echo "REPO_URL=https://github.com/coolsnowwolf/lede" >> $GITHUB_ENV
-          echo "REPO_BRANCH=master" >> $GITHUB_ENV
-          echo "OP_IP=${{ github.event.inputs.OP_IP }}" >> $GITHUB_ENV
-          echo "OP_author=${{ github.event.inputs.OP_author }}" >> $GITHUB_ENV
-          echo "OP_rootfs=${{ github.event.inputs.OP_rootfs }}" >> $GITHUB_ENV
-          echo "CUSTOM_PLUGINS=${{ github.event.inputs.CUSTOM_PLUGINS }}" >> $GITHUB_ENV
-          echo "ENABLE_DHCP=${{ github.event.inputs.ENABLE_DHCP }}" >> $GITHUB_ENV
-
-      - name: 克隆源代码
-        working-directory: /workdir
-        run: |
-          df -hT $PWD
-          git clone --depth=1 -b $REPO_BRANCH $REPO_URL openwrt
-          ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
-
-      - name: 获取版本标签
-        working-directory: ./openwrt
-        run: |
-          echo "release_tag=ws1608-onecloud-daed" >> $GITHUB_ENV
-
-      - name: 取回工具链缓存
-        id: cache-toolchain
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            openwrt/staging_dir/toolchain-*
-            openwrt/staging_dir/host*
-          key: lede-s805-toolchain-v10
-
-      - name: 更新feeds与S805_amlogic内核确认
-        run: |
-          cd openwrt
-          find ./staging_dir/ -name '*' -exec touch {} \; >/dev/null 2>&1 || true
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
-
-      - name: 加载自定义脚本
-        run: |
-          if [ -f "$DIY_P1_SH" ]; then
-            chmod +x $DIY_P1_SH
-            cd openwrt
-            $GITHUB_WORKSPACE/$DIY_P1_SH
-          fi
-
-      - name: 加载自定义配置并校验玩客云架构
-        run: |
-          [ -e files ] && cp -rf files openwrt/files
-          cat <<EOF >openwrt/.config
-          CONFIG_TARGET_amlogic=y
-          CONFIG_TARGET_amlogic_meson8b=y
-          ${{ matrix.config }}
-          CONFIG_TARGET_KERNEL_PARTSIZE=64
-          CONFIG_TARGET_ROOTFS_PARTSIZE=${{ github.event.inputs.OP_rootfs }}
-          CONFIG_TARGET_ROOTFS_EXT4FS=y
-          CONFIG_TARGET_IMAGES_GZIP=y
-          CONFIG_KERNEL_EXT4_FS_SECURITY=y
-          CONFIG_KERNEL_BPF_EVENTS=y
-          CONFIG_KERNEL_DEBUG_INFO_BTF=y
-          CONFIG_KERNEL_BPF_JIT=y
-          CONFIG_PACKAGE_v2ray-geoip=y
-          CONFIG_PACKAGE_v2ray-geosite=y
-          CONFIG_PACKAGE_kmod-mmc=y
-          CONFIG_PACKAGE_e2fsprogs=y
-          CONFIG_PACKAGE_losetup=y
-          # CONFIG_TARGET_ROOTFS_SQUASHFS is not set
-          # CONFIG_TARGET_ROOTFS_EROFS is not set
-          # CONFIG_USE_LLVM_BUILD is not set
-          # CONFIG_BPF_TOOLCHAIN_NONE is not set
-          # CONFIG_BPF_TOOLCHAIN_BUILD_LLVM is not set
-          CONFIG_BPF_TOOLCHAIN_HOST=y
-          CONFIG_BPF_TOOLCHAIN_HOST_PATH="/usr/bin"
-          EOF
-
-          [ -e config/config-common ] && cat config/config-common >> openwrt/.config
-
-          if [[ "${{ github.event.inputs.ENABLE_DHCP }}" == "false" ]]; then
-            rm -rf openwrt/files/etc/uci-defaults/dhcp-lan
-            sed -i "s/192.168.1.1/${{ github.event.inputs.OP_IP }}/" openwrt/package/base-files/files/bin/config_generate
-          fi
-
-          IFS=' ' read -r -a plugins <<< "${{ github.event.inputs.CUSTOM_PLUGINS }}"
-          for plugin in "${plugins[@]}"; do
-            echo "CONFIG_PACKAGE_${plugin}=y" >> openwrt/.config
-          done
-
-          cd openwrt
-          sed -i 's/-D_TIME_BITS=64//g; s/-D_FILE_OFFSET_BITS=64//g' toolchain/binutils/Makefile
-          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" LDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS"/g' toolchain/binutils/Makefile
-          sed -i 's/tools-$(CONFIG_TARGET_ROOTFS_EROFS) += erofs-utils/# disabled erofs-utils/g' tools/Makefile
-          sed -i '/erofs-utils/d' tools/Makefile
-          sed -i '/llvm-bpf/d' tools/Makefile
-
-          if [ -f include/bpf.mk ]; then
-            sed -i 's|$(error LLVM/clang version too old.*)|$(info Using host clang 14)|g' include/bpf.mk
-            sed -i 's|CLANG:=.*|CLANG:=/usr/bin/clang|g' include/bpf.mk
-          fi
-
-          if [ -f package/luci-app-daed/daed/Makefile ]; then
-            sed -i 's/+v2ray-geoip//g; s/+v2ray-geosite//g' package/luci-app-daed/daed/Makefile
-            sed -i '/define Download\/daed-web/,/endef/d' package/luci-app-daed/daed/Makefile
-            sed -i '/eval.*Download,daed-web/d' package/luci-app-daed/daed/Makefile
-            sed -i '/tar.*daed-web/d' package/luci-app-daed/daed/Makefile
-            sed -i 's|define Build/Compile|define Build/Compile\n\tmkdir -p $(PKG_BUILD_DIR)/webrender/web \&\& echo "<html><body>daed</body></html>" > $(PKG_BUILD_DIR)/webrender/web/index.html\n\tfind $(PKG_BUILD_DIR) -name "bpf_tracing.h" -exec sed -i '\''s/(__PT_REGS_CAST(x)->__PT_PARM1_REG)/(((unsigned long *)(x))[0])/g; s/(__PT_REGS_CAST(x)->__PT_PARM2_REG)/(((unsigned long *)(x))[1])/g; s/(__PT_REGS_CAST(x)->__PT_PARM3_REG)/(((unsigned long *)(x))[2])/g; s/(__PT_REGS_CAST(x)->__PT_PARM4_REG)/(((unsigned long *)(x))[3])/g; s/(__PT_REGS_CAST(x)->__PT_PARM5_REG)/(((unsigned long *)(x))[4])/g; s/(__PT_REGS_CAST(x)->__PT_RET_REG)/(((unsigned long *)(x))[14])/g; s/(__PT_REGS_CAST(x)->__PT_FP_REG)/(((unsigned long *)(x))[11])/g; s/(__PT_REGS_CAST(x)->__PT_RC_REG)/(((unsigned long *)(x))[0])/g; s/(__PT_REGS_CAST(x)->__PT_SP_REG)/(((unsigned long *)(x))[13])/g; s/(__PT_REGS_CAST(x)->__PT_IP_REG)/(((unsigned long *)(x))[15])/g'\'' {} +|g' package/luci-app-daed/daed/Makefile
-          fi
-
-          rm -rf tmp build_dir/toolchain-*/*binutils* toolchain/binutils/.built
-          yes "" | make oldconfig || true
-          make defconfig
-          grep -q "CONFIG_TARGET_amlogic_meson8b_DEVICE_thunder-onecloud=y" .config || { echo "ERROR: thunder-onecloud target missing!"; exit 1; }
-
-      - name: 下载编译依赖
-        id: package
-        run: |
-          cd openwrt
-          make download -j8
-          find dl -size -1024c -exec ls -l {} \;
-          find dl -size -1024c -exec rm -f {} \;
-
-      - name: 构建基础工具链并强制保存缓存
-        if: steps.cache-toolchain.outputs.cache-hit != 'true'
-        run: |
-          unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
-          cd openwrt
-          sed -i 's/-D_TIME_BITS=64//g; s/-D_FILE_OFFSET_BITS=64//g' toolchain/binutils/Makefile
-          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" LDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS"/g' toolchain/binutils/Makefile
-          make tools/install HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j$(nproc) || { make tools/install HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j1 V=s 2>&1 | tail -n 80; exit 1; }
-          make toolchain/install HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j$(nproc) || { make toolchain/install HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j1 V=s 2>&1 | tail -n 80; exit 1; }
-
-      - name: 保存工具链缓存
-        if: success() && steps.cache-toolchain.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            openwrt/staging_dir/toolchain-*
-            openwrt/staging_dir/host*
-          key: lede-s805-toolchain-v10
-
-      - name: 优先单独编译daed核心验证
-        run: |
-          unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
-          cd openwrt
-          sed -i 's/-D_TIME_BITS=64//g; s/-D_FILE_OFFSET_BITS=64//g' toolchain/binutils/Makefile
-          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" LDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS"/g' toolchain/binutils/Makefile
-          make target/linux/compile HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j$(nproc) || { make target/linux/compile HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j1 V=s 2>&1 | tail -n 100; exit 1; }
-          ARM_PTRACE=$(find build_dir/target-arm_cortex-a5+vfpv4_musl_eabi/linux-* -maxdepth 5 -path "*/arch/arm/include/uapi/asm/ptrace.h" | head -n 1)
-          mkdir -p /tmp/arm-inc/asm
-          if [ -n "$ARM_PTRACE" ]; then
-            cp -f "$ARM_PTRACE" /tmp/arm-inc/asm/ptrace.h
-          fi
-          make package/luci-app-daed/daed/compile HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make package/luci-app-daed/daed/compile HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 120; exit 1; }
-
-      - name: 编译完整固件
-        id: compile
-        run: |
-          unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
-          cd openwrt
-          make HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 100; exit 1; }
-          echo "status=success" >> $GITHUB_OUTPUT
-
-      - name: 打包玩客云 .burn.img 线刷包与 U盘启动包
+- name: 打包玩客云 .burn.img 线刷包与 U盘启动包
         id: organize
         run: |
           OUT_DIR="$GITHUB_WORKSPACE/release_files"
-          mkdir -p "$OUT_DIR" /tmp/mnt_new_boot /tmp/mnt_base_boot
+          mkdir -p "$OUT_DIR" /tmp/mnt_new_boot /tmp/mnt_base_boot /tmp/aml_unpack
 
-          # 1. 保存原生 .img.gz（既可用于玩客云网页端 sysupgrade 升级，也可解压后写 U 盘/SD 卡启动）
-          GZ_IMG=$(ls openwrt/bin/targets/*/*/*thunder-onecloud*sdcard.img.gz 2>/dev/null | head -n 1)
-          if [ -z "$GZ_IMG" ]; then
-            GZ_IMG=$(ls openwrt/bin/targets/*/*/*.img.gz | head -n 1)
-          fi
+          # 1. 保存原生 .img.gz（U盘启动 / 网页升级包）
+          GZ_IMG=$(ls openwrt/bin/targets/*/*/*thunder-onecloud*.img.gz 2>/dev/null | head -n 1)
+          [ -z "$GZ_IMG" ] && GZ_IMG=$(ls openwrt/bin/targets/*/*/*.img.gz | head -n 1)
           cp -f "$GZ_IMG" "$OUT_DIR/WS1608-OneCloud-ImmortalWrt-Daed-${{ env.tag }}-sysupgrade.img.gz"
 
-          # 2. 获取玩客云底层线刷引导骨架（优先用仓库自带 sh/ws1608_base_template.burn.img，否则自动在线拉取玩客云底层引导包）
-          BASE_BURN="/tmp/ws1608_base.burn.img"
-          if [ -f "sh/ws1608_base_template.burn.img" ]; then
-            cp -f "sh/ws1608_base_template.burn.img" "$BASE_BURN"
+          # 2. 获取玩客云 U-Boot（优先仓库自带，否则从可靠源下载玩客云专用 u-boot.bin）
+          ONECLOUD_UBOOT="/tmp/onecloud_u-boot.bin"
+          if [ -f "sh/onecloud_u-boot.bin" ]; then
+            cp -f "sh/onecloud_u-boot.bin" "$ONECLOUD_UBOOT"
           else
-            echo "=== 正在拉取玩客云 WS1608 底层线刷引导骨架 (DDR.USB / UBOOT.USB / 分区表) ==="
-            git clone --depth=1 https://github.com/hzyitc/armbian-onecloud.git /tmp/onecloud_boot_repo || true
-            # 若存在现成底包则直接提取，否则使用晶晨官方 image.cfg + u-boot.bin 现场组装标准 V2 线刷底包
-            FOUND_BURN=$(find /tmp/onecloud_boot_repo -maxdepth 3 -name "*.img" 2>/dev/null | head -n 1)
-            if [ -n "$FOUND_BURN" ]; then
-              cp -f "$FOUND_BURN" "$BASE_BURN"
-            else
-              echo "=== 使用玩客云原生 U-Boot 与分区定义动态生成标准 Amlogic V2 线刷底包 ==="
-              git clone --depth=1 https://github.com/ophub/amlogic-s9xxx-armbian.git /tmp/ophub_repo
-              ONECLOUD_UBOOT=$(find /tmp/ophub_repo -iname "*onecloud*u-boot*.bin" -o -iname "*onecloud*.usb" | head -n 1)
-              [ -z "$ONECLOUD_UBOOT" ] && ONECLOUD_UBOOT=$(find /tmp/ophub_repo -path "*s805*" -name "*.bin" | head -n 1)
-              echo "找到玩客云 U-Boot: $ONECLOUD_UBOOT"
-            fi
+            wget -qO "$ONECLOUD_UBOOT" "https://github.com/hzyitc/u-boot-onecloud/releases/latest/download/u-boot.bin" || \
+            wget -qO "$ONECLOUD_UBOOT" "https://raw.githubusercontent.com/ophub/amlogic-s9xxx-armbian/main/build-armbian/uboot/meson8b/onecloud/u-boot.bin" || true
           fi
 
-          # 3. 封装标准 USB Burning Tool .burn.img 线刷包
+          # 3. 挂载磁盘镜像并自动识别分区布局（修复 /dev/loopXp2 找不到问题）
           gunzip -c "$GZ_IMG" > /tmp/ws1608_raw.img
           LOOP_DEV=$(sudo losetup --find --show --partscan /tmp/ws1608_raw.img)
-          sudo mount "${LOOP_DEV}p1" /tmp/mnt_new_boot
+          sudo partprobe "$LOOP_DEV" 2>/dev/null || true
+          sleep 1
+          ls -l "${LOOP_DEV}"*
 
-          # 构建 64MB FAT32 boot 分区镜像（完整保留玩客云原生内核与 meson8b-onecloud.dtb）
-          dd if=/dev/zero of=/tmp/new_boot.img bs=1M count=64
-          mkfs.vfat -n BOOT /tmp/new_boot.img
-          sudo mount -o loop /tmp/new_boot.img /tmp/mnt_base_boot
-          sudo cp -a /tmp/mnt_new_boot/* /tmp/mnt_base_boot/
-          sync
-          sudo umount /tmp/mnt_base_boot
-
-          mkdir -p /tmp/aml_unpack
-          img2simg /tmp/new_boot.img /tmp/aml_unpack/boot.PARTITION
-          img2simg "${LOOP_DEV}p2" /tmp/aml_unpack/rootfs.PARTITION
-
-          sudo umount /tmp/mnt_new_boot
+          if [ -b "${LOOP_DEV}p2" ]; then
+            echo "检测到双分区镜像 (boot + rootfs)"
+            sudo mount "${LOOP_DEV}p1" /tmp/mnt_new_boot
+            dd if=/dev/zero of=/tmp/new_boot.img bs=1M count=64
+            mkfs.vfat -n BOOT /tmp/new_boot.img
+            sudo mount -o loop /tmp/new_boot.img /tmp/mnt_base_boot
+            sudo cp -a /tmp/mnt_new_boot/* /tmp/mnt_base_boot/
+            sync
+            sudo umount /tmp/mnt_base_boot /tmp/mnt_new_boot
+            img2simg /tmp/new_boot.img /tmp/aml_unpack/boot.PARTITION
+            img2simg "${LOOP_DEV}p2" /tmp/aml_unpack/rootfs.PARTITION
+          elif [ -b "${LOOP_DEV}p1" ]; then
+            echo "检测到单分区镜像，自动拆分 /boot 与 rootfs"
+            sudo mount "${LOOP_DEV}p1" /tmp/mnt_new_boot
+            dd if=/dev/zero of=/tmp/new_boot.img bs=1M count=64
+            mkfs.vfat -n BOOT /tmp/new_boot.img
+            sudo mount -o loop /tmp/new_boot.img /tmp/mnt_base_boot
+            sudo cp -a /tmp/mnt_new_boot/boot/* /tmp/mnt_base_boot/ 2>/dev/null || true
+            sync
+            sudo umount /tmp/mnt_base_boot /tmp/mnt_new_boot
+            img2simg /tmp/new_boot.img /tmp/aml_unpack/boot.PARTITION
+            img2simg "${LOOP_DEV}p1" /tmp/aml_unpack/rootfs.PARTITION
+          else
+            echo "直接读取原始镜像作为 rootfs"
+            img2simg /tmp/ws1608_raw.img /tmp/aml_unpack/rootfs.PARTITION
+            dd if=/dev/zero of=/tmp/new_boot.img bs=1M count=64
+            mkfs.vfat -n BOOT /tmp/new_boot.img
+            img2simg /tmp/new_boot.img /tmp/aml_unpack/boot.PARTITION
+          fi
           sudo losetup -d "$LOOP_DEV"
 
-          BURN_NAME="WS1608-OneCloud-ImmortalWrt-Daed-${{ env.tag }}.burn.img"
-          BURN_PATH="$OUT_DIR/$BURN_NAME"
+          # 4. 封装玩客云 .burn.img 线刷包
+          if [ -s "$ONECLOUD_UBOOT" ]; then
+            BURN_NAME="WS1608-OneCloud-ImmortalWrt-Daed-${{ env.tag }}.burn.img"
+            BURN_PATH="$OUT_DIR/$BURN_NAME"
 
-          if [ -f "$BASE_BURN" ]; then
-            python3 - << 'PY'
-          import os, struct
-          with open("/tmp/ws1608_base.burn.img", "rb") as f:
-              hdr = f.read(64)
-              img_size, align, item_cnt = struct.unpack("<QII", hdr[12:28])
-              meta = []
-              for i in range(item_cnt):
-                  entry = f.read(576)
-                  offset, size = struct.unpack("<QQ", entry[16:32])
-                  itype = entry[32:288].split(b"\x00")[0].decode("utf-8", "ignore").strip()
-                  iname = entry[288:544].split(b"\x00")[0].decode("utf-8", "ignore").strip()
-                  fname = f"{iname}.{itype}" if itype else f"item_{i}"
-                  if fname not in ("boot.PARTITION", "rootfs.PARTITION"):
-                      f.seek(offset)
-                      with open(f"/tmp/aml_unpack/{fname}", "wb") as out:
-                          out.write(f.read(size))
-                  meta.append((fname, iname, entry))
-              with open("/tmp/aml_unpack/_meta.bin", "wb") as mf:
-                  mf.write(hdr)
-                  for fname, iname, entry in meta:
-                      mf.write(struct.pack("<HH", len(fname), len(iname)) + fname.encode() + iname.encode() + entry)
-          PY
-          else
-            # 现场从玩客云官方 U-Boot 切分 DDR.USB 与 UBOOT.USB 并生成标准 Amlogic V2 线刷镜像
-            python3 - "$ONECLOUD_UBOOT" << 'PY'
-          import sys, os, struct, hashlib
+            python3 - "$ONECLOUD_UBOOT" "$BURN_PATH" << 'PY'
+          import sys, os, struct, zlib
 
-          uboot_path = sys.argv[1]
+          uboot_path, out_img = sys.argv[1], sys.argv[2]
           with open(uboot_path, "rb") as f:
               uboot_data = f.read()
 
-          # S805 u-boot.bin 前 49152 字节 (48KB) 为 BL2/DDR 初始化，其余为完整 UBOOT
-          ddr_data = uboot_data[:49152]
           with open("/tmp/aml_unpack/DDR.USB", "wb") as f:
-              f.write(ddr_data)
+              f.write(uboot_data[:49152])
           with open("/tmp/aml_unpack/UBOOT.USB", "wb") as f:
               f.write(uboot_data)
-
-          # 生成玩客云 8GB eMMC 专用烧录分区表 (boot 64MB + rootfs 剩余全部空间)
-          aml_cfg = """[LIST_NORMAL]
-          file="DDR.USB"		main_type="USB"		sub_type="DDR"
-          file="UBOOT.USB"	main_type="USB"		sub_type="UBOOT"
-          file="aml_sdc_burn.UBOOT"	main_type="UBOOT"	sub_type="aml_sdc_burn"
-          file="platform.conf"	main_type="conf"	sub_type="platform"
-          file="meson1.dtb"	main_type="dtb"		sub_type="meson1"
-
-          [LIST_VERIFY]
-          file="boot.PARTITION"	main_type="PARTITION"	sub_type="boot"
-          file="rootfs.PARTITION"	main_type="PARTITION"	sub_type="rootfs"
-          """.encode("ascii")
-          with open("/tmp/aml_unpack/image.cfg", "wb") as f:
-              f.write(aml_cfg)
           with open("/tmp/aml_unpack/aml_sdc_burn.UBOOT", "wb") as f:
               f.write(uboot_data)
           with open("/tmp/aml_unpack/platform.conf", "wb") as f:
               f.write(b"[platform]\nversion=0.1\nchip=meson8b\n")
-
-          # 提取玩客云原生 dtb 作为 meson1.dtb
-          dtb_cmd = "find /tmp/mnt_new_boot -name '*onecloud*.dtb' -o -name '*.dtb' | head -n 1"
-          import subprocess
-          dtb_file = subprocess.check_output(dtb_cmd, shell=True).decode().strip()
-          if dtb_file and os.path.exists(dtb_file):
-              with open(dtb_file, "rb") as df, open("/tmp/aml_unpack/meson1.dtb", "wb") as outf:
-                  outf.write(df.read())
-          else:
-              with open("/tmp/aml_unpack/meson1.dtb", "wb") as outf:
-                  outf.write(b"\x00" * 16384)
+          with open("/tmp/aml_unpack/meson1.dtb", "wb") as f:
+              f.write(b"\x00" * 16384)
 
           items = [
               ("DDR.USB", "USB", "DDR"),
@@ -373,63 +89,27 @@ jobs:
               ("rootfs.PARTITION", "PARTITION", "rootfs"),
           ]
 
+          align = 4
           hdr = bytearray(64)
-          struct.pack_into("<I", hdr, 4, 0x27b51956)  # Amlogic V2 Magic
-          struct.pack_into("<I", hdr, 8, 2)           # Version 2
-          struct.pack_into("<I", hdr, 20, 4)          # Align 4
-          struct.pack_into("<I", hdr, 24, len(items)) # Item count
+          struct.pack_into("<I", hdr, 4, 0x27b51956)
+          struct.pack_into("<I", hdr, 8, 2)
+          struct.pack_into("<I", hdr, 20, align)
+          struct.pack_into("<I", hdr, 24, len(items))
 
-          with open("/tmp/aml_unpack/_meta.bin", "wb") as mf:
-              mf.write(hdr)
-              for idx, (fname, itype, iname) in enumerate(items):
-                  entry = bytearray(576)
-                  struct.pack_into("<I", entry, 0, idx)
-                  struct.pack_into("<I", entry, 4, 0)
-                  entry[32:32+len(itype)] = itype.encode("ascii")
-                  entry[288:288+len(iname)] = iname.encode("ascii")
-                  mf.write(struct.pack("<HH", len(fname), len(iname)) + fname.encode() + iname.encode() + entry)
-          PY
-          fi
-
-          python3 - "$BURN_PATH" << 'PY'
-          import sys, os, struct, zlib, hashlib
-
-          out_img = sys.argv[1]
-          with open("/tmp/aml_unpack/_meta.bin", "rb") as mf:
-              hdr = bytearray(mf.read(64))
-              align, item_cnt = struct.unpack("<II", hdr[20:28])
-              align = align or 4
-              entries = []
-              for _ in range(item_cnt):
-                  flen, nlen = struct.unpack("<HH", mf.read(4))
-                  fname = mf.read(flen).decode()
-                  iname = mf.read(nlen).decode()
-                  entry = bytearray(mf.read(576))
-                  entries.append((fname, iname, entry))
-
-          for part in ("boot", "rootfs"):
-              pfile = f"/tmp/aml_unpack/{part}.PARTITION"
-              vfile = f"/tmp/aml_unpack/{part}.VERIFY"
-              if os.path.exists(pfile) and os.path.exists(vfile):
-                  h = hashlib.sha1()
-                  with open(pfile, "rb") as pf:
-                      while True:
-                          b = pf.read(1024 * 1024)
-                          if not b: break
-                          h.update(b)
-                  with open(vfile, "wb") as vf:
-                      vf.write(f"sha1sum {h.hexdigest()}\n".encode("ascii"))
-
-          cur_off = 64 + 576 * item_cnt
+          cur_off = 64 + 576 * len(items)
           if cur_off % align:
               cur_off += align - (cur_off % align)
 
-          new_entries = []
-          for fname, iname, entry in entries:
+          entries = []
+          for idx, (fname, itype, iname) in enumerate(items):
               fpath = f"/tmp/aml_unpack/{fname}"
               fsize = os.path.getsize(fpath)
+              entry = bytearray(576)
+              struct.pack_into("<I", entry, 0, idx)
               struct.pack_into("<QQ", entry, 16, cur_off, fsize)
-              new_entries.append((fpath, cur_off, fsize, entry))
+              entry[32:32+len(itype)] = itype.encode("ascii")
+              entry[288:288+len(iname)] = iname.encode("ascii")
+              entries.append((fpath, cur_off, entry))
               cur_off += fsize
               if cur_off % align:
                   cur_off += align - (cur_off % align)
@@ -437,9 +117,9 @@ jobs:
           struct.pack_into("<Q", hdr, 12, cur_off)
           with open(out_img, "w+b") as out:
               out.write(hdr)
-              for _, _, _, entry in new_entries:
+              for _, _, entry in entries:
                   out.write(entry)
-              for fpath, off, fsize, _ in new_entries:
+              for fpath, off, _ in entries:
                   out.seek(off)
                   with open(fpath, "rb") as inf:
                       while True:
@@ -457,33 +137,11 @@ jobs:
               inv_crc = (~crc) & 0xffffffff
               out.seek(0)
               out.write(struct.pack("<I", inv_crc))
-              print(f"玩客云线刷包封装完成: {out_img} ({cur_off} bytes, CRC32={hex(inv_crc)})")
+              print(f"封装完成: {out_img} ({cur_off} bytes, CRC32={hex(inv_crc)})")
           PY
+          else
+            echo "WARNING: 未获取到玩客云 u-boot.bin，跳过 .burn.img 封装。"
+          fi
 
           ls -lh "$OUT_DIR"
           echo "FIRMWARE=$OUT_DIR" >> $GITHUB_ENV
-
-      - name: 保存构建产物到 Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ws1608-onecloud-firmware-${{ env.tag }}
-          path: ${{ env.FIRMWARE }}/*
-
-      - name: 上传固件到Releases
-        uses: softprops/action-gh-release@v2.1.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ env.release_tag }}-${{env.tag}}
-          files: ${{ env.FIRMWARE }}/*
-          body: |
-            ====================固件信息=======================
-             机型：玩客云 (WS1608 / OneCloud)
-             源码：${{ env.REPO_URL }}
-             静态IP：${{ github.event.inputs.OP_IP }}
-             DHCP状态：${{ github.event.inputs.ENABLE_DHCP }}
-             插件：${{ github.event.inputs.CUSTOM_PLUGINS }}
-             定制作者：${{ github.event.inputs.OP_author }}
-             默认密码：password
-             线刷包：WS1608-OneCloud-ImmortalWrt-Daed-${{ env.tag }}.burn.img（导入 USB Burning Tool 勾选"擦除 flash: 普通擦除"，取消勾选"擦除 bootloader"）
-             U盘/升级包：WS1608-OneCloud-ImmortalWrt-Daed-${{ env.tag }}-sysupgrade.img.gz
