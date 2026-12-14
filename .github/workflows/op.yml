@@ -158,7 +158,7 @@ jobs:
           done
 
           cd openwrt
-          sed -i 's/-D_TIME_BITS=64//g; s/-D_FILE_OFFSET_BITS=64//g' toolchain/binutils/Makefile
+          find include/ toolchain/ -type f -exec sed -i 's/-D_TIME_BITS=64//g; s/-D_FILE_OFFSET_BITS=64//g' {} + 2>/dev/null || true
           sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" LDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS"/g' toolchain/binutils/Makefile
           sed -i 's/tools-$(CONFIG_TARGET_ROOTFS_EROFS) += erofs-utils/# disabled erofs-utils/g' tools/Makefile
           sed -i '/erofs-utils/d' tools/Makefile
@@ -177,7 +177,11 @@ jobs:
             sed -i 's|define Build/Compile|define Build/Compile\n\tmkdir -p $(PKG_BUILD_DIR)/webrender/web \&\& echo "<html><body>daed</body></html>" > $(PKG_BUILD_DIR)/webrender/web/index.html\n\tfind $(PKG_BUILD_DIR) -name "bpf_tracing.h" -exec sed -i '\''s/(__PT_REGS_CAST(x)->__PT_PARM1_REG)/(((unsigned long *)(x))[0])/g; s/(__PT_REGS_CAST(x)->__PT_PARM2_REG)/(((unsigned long *)(x))[1])/g; s/(__PT_REGS_CAST(x)->__PT_PARM3_REG)/(((unsigned long *)(x))[2])/g; s/(__PT_REGS_CAST(x)->__PT_PARM4_REG)/(((unsigned long *)(x))[3])/g; s/(__PT_REGS_CAST(x)->__PT_PARM5_REG)/(((unsigned long *)(x))[4])/g; s/(__PT_REGS_CAST(x)->__PT_RET_REG)/(((unsigned long *)(x))[14])/g; s/(__PT_REGS_CAST(x)->__PT_FP_REG)/(((unsigned long *)(x))[11])/g; s/(__PT_REGS_CAST(x)->__PT_RC_REG)/(((unsigned long *)(x))[0])/g; s/(__PT_REGS_CAST(x)->__PT_SP_REG)/(((unsigned long *)(x))[13])/g; s/(__PT_REGS_CAST(x)->__PT_IP_REG)/(((unsigned long *)(x))[15])/g'\'' {} +|g' package/luci-app-daed/daed/Makefile
           fi
 
-          rm -rf tmp build_dir/toolchain-*/*binutils* toolchain/binutils/.built
+          rm -rf tmp
+          if [ "${{ steps.cache-toolchain.outputs.cache-hit }}" != "true" ]; then
+            rm -rf build_dir/toolchain-*/*binutils* toolchain/binutils/.built
+          fi
+
           yes "" | make oldconfig || true
           make defconfig
           grep -q "CONFIG_TARGET_amlogic_meson8b_DEVICE_thunder-onecloud=y" .config || { echo "ERROR: thunder-onecloud target missing!"; exit 1; }
@@ -195,8 +199,6 @@ jobs:
         run: |
           unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
           cd openwrt
-          sed -i 's/-D_TIME_BITS=64//g; s/-D_FILE_OFFSET_BITS=64//g' toolchain/binutils/Makefile
-          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" LDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS"/g' toolchain/binutils/Makefile
           make tools/install HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j$(nproc) || { make tools/install HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j1 V=s 2>&1 | tail -n 80; exit 1; }
           make toolchain/install HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j$(nproc) || { make toolchain/install HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j1 V=s 2>&1 | tail -n 80; exit 1; }
 
@@ -213,8 +215,10 @@ jobs:
         run: |
           unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
           cd openwrt
-          sed -i 's/-D_TIME_BITS=64//g; s/-D_FILE_OFFSET_BITS=64//g' toolchain/binutils/Makefile
-          sed -i 's/HOST_CONFIGURE_ARGS +=/HOST_CONFIGURE_ARGS += CFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" CPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" LDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS"/g' toolchain/binutils/Makefile
+          if [ "${{ steps.cache-toolchain.outputs.cache-hit }}" == "true" ]; then
+            mkdir -p staging_dir/toolchain-arm_cortex-a5+vfpv4_gcc-13.3.0_musl_eabi/stamp
+            touch staging_dir/toolchain-arm_cortex-a5+vfpv4_gcc-13.3.0_musl_eabi/stamp/.toolchain_compile 2>/dev/null || true
+          fi
           make target/linux/compile HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j$(nproc) || { make target/linux/compile HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" -j1 V=s 2>&1 | tail -n 100; exit 1; }
           ARM_PTRACE=$(find build_dir/target-arm_cortex-a5+vfpv4_musl_eabi/linux-* -maxdepth 5 -path "*/arch/arm/include/uapi/asm/ptrace.h" | head -n 1)
           mkdir -p /tmp/arm-inc/asm
@@ -228,6 +232,10 @@ jobs:
         run: |
           unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
           cd openwrt
+          if [ "${{ steps.cache-toolchain.outputs.cache-hit }}" == "true" ]; then
+            mkdir -p staging_dir/toolchain-arm_cortex-a5+vfpv4_gcc-13.3.0_musl_eabi/stamp
+            touch staging_dir/toolchain-arm_cortex-a5+vfpv4_gcc-13.3.0_musl_eabi/stamp/.toolchain_compile 2>/dev/null || true
+          fi
           make HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j$(nproc) || { make HOSTCFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCXXFLAGS="-O2 -U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTCPPFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" HOSTLDFLAGS="-U_TIME_BITS -U_FILE_OFFSET_BITS" CLANG="/usr/bin/clang -I/tmp/arm-inc" LLVM_STRIP="/usr/bin/llvm-strip" BPF_TOOLCHAIN_HOST_PATH="/usr/bin" -j1 V=s 2>&1 | tail -n 100; exit 1; }
           echo "status=success" >> $GITHUB_OUTPUT
 
