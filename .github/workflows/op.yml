@@ -276,7 +276,7 @@ jobs:
               with open(out1, "wb") as o1:
                   rem = sz1
                   while rem > 0:
-                      chunk = f.read(min(4*1024*1024, rem))
+                      chunk = f.read(min(4194304, rem))
                       if not chunk: break
                       o1.write(chunk)
                       rem -= len(chunk)
@@ -284,7 +284,7 @@ jobs:
               with open(out2, "wb") as o2:
                   rem = sz2
                   while rem > 0:
-                      chunk = f.read(min(4*1024*1024, rem))
+                      chunk = f.read(min(4194304, rem))
                       if not chunk: break
                       o2.write(chunk)
                       rem -= len(chunk)
@@ -310,7 +310,7 @@ jobs:
               with open(out1, "wb") as o1:
                   rem = sz1
                   while rem > 0:
-                      chunk = f.read(min(4*1024*1024, rem))
+                      chunk = f.read(min(4194304, rem))
                       if not chunk: break
                       o1.write(chunk)
                       rem -= len(chunk)
@@ -335,7 +335,6 @@ jobs:
           if [ -s "$ONECLOUD_UBOOT" ]; then
             BURN_NAME="WS1608-OneCloud-ImmortalWrt-Daed-${{ env.tag }}.burn.img"
             BURN_PATH="$OUT_DIR/$BURN_NAME"
-            python3 -c 'import base64; open("/tmp/pack_burn.py","wb").write(base64.b64decode("aW1wb3J0IHN5cywgb3MsIHN0cnVjdCwgemxpYgoKdWJvb3RfcGF0aCwgb3V0X2ltZyA9IHN5cy5hcmd2WzFdLCBzeXMuYXJndlsyXQp3aXRoIG9wZW4odWJvb3RfcGF0aCwgInJiIikgYXMgZjoKICAgIHVib290X2RhdGEgPSBmLnJlYWQoKQoKd2l0aCBvcGVuKCIvdG1wL2FtbF91bnBhY2svRERSLlVTQiIsICJ3YiIpIGFzIGY6CiAgICBmLndyaXRlKHVib290X2RhdGFbOjQ5MTUyXSkKd2l0aCBvcGVuKCIvdG1wL2FtbF91bnBhY2svVUJPT1QuVVNCIiwgIndiIikgYXMgZjoKICAgIGYud3JpdGUodWJvb3RfZGF0YSkKd2l0aCBvcGVuKCIvdG1wL2FtbF91bnBhY2svYW1sX3NkY19idXJuLlVCT09UIiwgIndiIikgYXMgZjoKICAgIGYud3JpdGUodWJvb3RfZGF0YSkKd2l0aCBvcGVuKCIvdG1wL2FtbF91bnBhY2svcGxhdGZvcm0uY29uZiIsICJ3YiIpIGFzIGY6CiAgICBmLndyaXRlKG"[platform]\\nversion=0.1\\nchip=meson8b\\n"p".replace("p",""))'))' 2>/dev/null || true
             python3 -c '
           import sys, os, struct, zlib
           uboot_path, out_img = sys.argv[1], sys.argv[2]
