@@ -62,7 +62,7 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           sudo apt-get update
-          sudo apt-get install -y tar img2simg build-essential flex bison cmake g++ gawk gcc-multilib g++-multilib gettext git libfuse-dev libncurses5-dev libssl-dev liblz4-dev python3 python3-pip python3-ply python3-distutils python3-pyelftools rsync unzip zlib1g-dev file wget subversion patch upx-ucl autoconf automake curl asciidoc binutils bzip2 lib32gcc-s1 libc6-dev-i386 uglifyjs msmtp texinfo libreadline-dev libglib2.0-dev xmlto libelf-dev libtool autopoint antlr3 gperf ccache swig coreutils haveged scons libpython3-dev rename qemu-utils dwarves clang llvm parted
+          sudo apt-get install -y tar img2simg build-essential flex bison cmake g++ gawk gcc-multilib g++-multilib gettext git libfuse-dev libncurses5-dev libssl-dev liblz4-dev python3 python3-pip python3-ply python3-distutils python3-pyelftools rsync unzip zlib1g-dev file wget subversion patch upx-ucl autoconf automake curl asciidoc binutils bzip2 lib32gcc-s1 libc6-dev-i386 uglifyjs msmtp texinfo libreadline-dev libglib2.0-dev xmlto libelf-dev libtool autopoint antlr3 gperf ccache swig coreutils haveged scons libpython3-dev rename qemu-utils dwarves clang llvm parted xz-utils
           sudo apt-get clean
           git config --global user.name 'GitHub Actions' && git config --global user.email 'noreply@github.com'
           sudo timedatectl set-timezone 'Asia/Shanghai'
@@ -249,13 +249,37 @@ jobs:
           [ -z "$GZ_IMG" ] && GZ_IMG=$(ls openwrt/bin/targets/*/*/*.img.gz | head -n 1)
           cp -f "$GZ_IMG" "$OUT_DIR/WS1608-OneCloud-ImmortalWrt-Daed-${{ env.tag }}-sysupgrade.img.gz"
 
+          # 多路可靠源获取玩客云 WS1608 专用 u-boot.bin
           ONECLOUD_UBOOT="/tmp/onecloud_u-boot.bin"
           if [ -f "sh/onecloud_u-boot.bin" ]; then
             cp -f "sh/onecloud_u-boot.bin" "$ONECLOUD_UBOOT"
           else
-            wget -qO "$ONECLOUD_UBOOT" "https://github.com/hzyitc/u-boot-onecloud/releases/latest/download/u-boot.bin" || \
-            wget -qO "$ONECLOUD_UBOOT" "https://raw.githubusercontent.com/ophub/amlogic-s9xxx-armbian/main/build-armbian/uboot/meson8b/onecloud/u-boot.bin" || true
+            echo "=== 正在从 ophub/u-boot 与 hzyitc/u-boot-onecloud 获取玩客云 U-Boot ==="
+            UBOOT_TAR_URL=$(curl -s "https://api.github.com/repos/ophub/u-boot/releases/latest" | grep -oE '"browser_download_url": *"[^"]*onecloud[^"]*\.tar\.gz"' | head -n 1 | cut -d'"' -f4)
+            if [ -n "$UBOOT_TAR_URL" ]; then
+              wget -qO /tmp/onecloud_uboot.tar.gz "$UBOOT_TAR_URL"
+              mkdir -p /tmp/uboot_ext && tar -xzf /tmp/onecloud_uboot.tar.gz -C /tmp/uboot_ext
+              FOUND_BIN=$(find /tmp/uboot_ext -name "*u-boot*.bin" | head -n 1)
+              [ -n "$FOUND_BIN" ] && cp -f "$FOUND_BIN" "$ONECLOUD_UBOOT"
+            fi
+            if [ ! -s "$ONECLOUD_UBOOT" ]; then
+              XZ_URL=$(curl -s "https://api.github.com/repos/hzyitc/u-boot-onecloud/releases/latest" | grep -oE '"browser_download_url": *"[^"]*u-boot\.bin\.xz"' | head -n 1 | cut -d'"' -f4)
+              if [ -n "$XZ_URL" ]; then
+                wget -qO /tmp/u-boot.bin.xz "$XZ_URL"
+                xz -d -c /tmp/u-boot.bin.xz > "$ONECLOUD_UBOOT"
+              fi
+            fi
+            if [ ! -s "$ONECLOUD_UBOOT" ]; then
+              LOCAL_UBOOT=$(find openwrt/bin/targets -name "*u-boot*.bin" 2>/dev/null | head -n 1)
+              [ -n "$LOCAL_UBOOT" ] && cp -f "$LOCAL_UBOOT" "$ONECLOUD_UBOOT"
+            fi
           fi
+
+          if [ ! -s "$ONECLOUD_UBOOT" ]; then
+            echo "ERROR: 无法获取玩客云 u-boot.bin，终止打包以免漏出 .burn.img！"
+            exit 1
+          fi
+          ls -lh "$ONECLOUD_UBOOT"
 
           gunzip -c "$GZ_IMG" > /tmp/ws1608_raw.img
           PART_INFO=$(parted -s /tmp/ws1608_raw.img unit B print)
@@ -332,10 +356,9 @@ jobs:
             img2simg /tmp/new_boot.img /tmp/aml_unpack/boot.PARTITION
           fi
 
-          if [ -s "$ONECLOUD_UBOOT" ]; then
-            BURN_NAME="WS1608-OneCloud-ImmortalWrt-Daed-${{ env.tag }}.burn.img"
-            BURN_PATH="$OUT_DIR/$BURN_NAME"
-            python3 -c '
+          BURN_NAME="WS1608-OneCloud-ImmortalWrt-Daed-${{ env.tag }}.burn.img"
+          BURN_PATH="$OUT_DIR/$BURN_NAME"
+          python3 -c '
           import sys, os, struct, zlib
           uboot_path, out_img = sys.argv[1], sys.argv[2]
           uboot_data = open(uboot_path, "rb").read()
@@ -388,7 +411,6 @@ jobs:
               out.write(struct.pack("<I", inv_crc))
               print("封装完成:", out_img, cur_off, hex(inv_crc))
           ' "$ONECLOUD_UBOOT" "$BURN_PATH"
-          fi
 
           ls -lh "$OUT_DIR"
           echo "FIRMWARE=$OUT_DIR" >> $GITHUB_ENV
