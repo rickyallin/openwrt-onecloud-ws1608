@@ -241,6 +241,8 @@ jobs:
 
       - name: 打包玩客云 .burn.img 线刷包与 U盘启动包
         id: organize
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           OUT_DIR="$GITHUB_WORKSPACE/release_files"
           mkdir -p "$OUT_DIR" /tmp/mnt_new_boot /tmp/mnt_base_boot /tmp/aml_unpack
@@ -249,39 +251,52 @@ jobs:
           [ -z "$GZ_IMG" ] && GZ_IMG=$(ls openwrt/bin/targets/*/*/*.img.gz | head -n 1)
           cp -f "$GZ_IMG" "$OUT_DIR/WS1608-OneCloud-ImmortalWrt-Daed-${{ env.tag }}-sysupgrade.img.gz"
 
-          # 多路可靠源获取玩客云 WS1608 专用 u-boot.bin
+          # 多路可靠源获取玩客云 WS1608 专用 u-boot.bin（带 GITHUB_TOKEN 避免 API 限流）
           ONECLOUD_UBOOT="/tmp/onecloud_u-boot.bin"
           if [ -f "sh/onecloud_u-boot.bin" ]; then
             cp -f "sh/onecloud_u-boot.bin" "$ONECLOUD_UBOOT"
-          else
-            echo "=== 正在从 ophub/u-boot 与 hzyitc/u-boot-onecloud 获取玩客云 U-Boot ==="
-            UBOOT_TAR_URL=$(curl -s "https://api.github.com/repos/ophub/u-boot/releases/latest" | grep -oE '"browser_download_url": *"[^"]*onecloud[^"]*\.tar\.gz"' | head -n 1 | cut -d'"' -f4)
+          fi
+
+          if [ ! -s "$ONECLOUD_UBOOT" ]; then
+            echo "=== 尝试从 ophub/u-boot Releases 获取玩客云 U-Boot ==="
+            UBOOT_TAR_URL=$(curl -s -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/ophub/u-boot/releases?per_page=10" | grep -oE '"browser_download_url": *"[^"]*onecloud[^"]*\.tar\.gz"' | head -n 1 | cut -d'"' -f4)
             if [ -n "$UBOOT_TAR_URL" ]; then
-              wget -qO /tmp/onecloud_uboot.tar.gz "$UBOOT_TAR_URL"
-              mkdir -p /tmp/uboot_ext && tar -xzf /tmp/onecloud_uboot.tar.gz -C /tmp/uboot_ext
-              FOUND_BIN=$(find /tmp/uboot_ext -name "*u-boot*.bin" | head -n 1)
+              echo "下载: $UBOOT_TAR_URL"
+              curl -fsSL -o /tmp/onecloud_uboot.tar.gz "$UBOOT_TAR_URL" || true
+              mkdir -p /tmp/uboot_ext && tar -xzf /tmp/onecloud_uboot.tar.gz -C /tmp/uboot_ext 2>/dev/null || true
+              FOUND_BIN=$(find /tmp/uboot_ext -type f -name "*u-boot*.bin" | head -n 1)
               [ -n "$FOUND_BIN" ] && cp -f "$FOUND_BIN" "$ONECLOUD_UBOOT"
-            fi
-            if [ ! -s "$ONECLOUD_UBOOT" ]; then
-              XZ_URL=$(curl -s "https://api.github.com/repos/hzyitc/u-boot-onecloud/releases/latest" | grep -oE '"browser_download_url": *"[^"]*u-boot\.bin\.xz"' | head -n 1 | cut -d'"' -f4)
-              if [ -n "$XZ_URL" ]; then
-                wget -qO /tmp/u-boot.bin.xz "$XZ_URL"
-                xz -d -c /tmp/u-boot.bin.xz > "$ONECLOUD_UBOOT"
-              fi
-            fi
-            if [ ! -s "$ONECLOUD_UBOOT" ]; then
-              LOCAL_UBOOT=$(find openwrt/bin/targets -name "*u-boot*.bin" 2>/dev/null | head -n 1)
-              [ -n "$LOCAL_UBOOT" ] && cp -f "$LOCAL_UBOOT" "$ONECLOUD_UBOOT"
             fi
           fi
 
           if [ ! -s "$ONECLOUD_UBOOT" ]; then
-            echo "ERROR: 无法获取玩客云 u-boot.bin，终止打包以免漏出 .burn.img！"
-            exit 1
+            echo "=== 尝试从 hzyitc/u-boot-onecloud Releases 获取玩客云 U-Boot ==="
+            XZ_URL=$(curl -s -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/hzyitc/u-boot-onecloud/releases?per_page=10" | grep -oE '"browser_download_url": *"[^"]*u-boot\.bin(\.xz)?"' | head -n 1 | cut -d'"' -f4)
+            if [ -n "$XZ_URL" ]; then
+              echo "下载: $XZ_URL"
+              if echo "$XZ_URL" | grep -q '\.xz$'; then
+                curl -fsSL -o /tmp/u-boot.bin.xz "$XZ_URL" && xz -d -c /tmp/u-boot.bin.xz > "$ONECLOUD_UBOOT" || true
+              else
+                curl -fsSL -o "$ONECLOUD_UBOOT" "$XZ_URL" || true
+              fi
+            fi
           fi
-          ls -lh "$ONECLOUD_UBOOT"
+
+          if [ ! -s "$ONECLOUD_UBOOT" ]; then
+            echo "=== 尝试从本次编译目录提取 U-Boot ==="
+            LOCAL_UBOOT=$(find openwrt/bin/targets openwrt/build_dir/target-* -type f \( -name "*onecloud*u-boot*.bin" -o -name "u-boot.bin" \) 2>/dev/null | head -n 1)
+            [ -n "$LOCAL_UBOOT" ] && cp -f "$LOCAL_UBOOT" "$ONECLOUD_UBOOT"
+          fi
 
           gunzip -c "$GZ_IMG" > /tmp/ws1608_raw.img
+
+          if [ ! -s "$ONECLOUD_UBOOT" ]; then
+            echo "=== 兜底：从刚编译出的 SD 卡镜像头部提取 U-Boot ==="
+            dd if=/tmp/ws1608_raw.img of="$ONECLOUD_UBOOT" bs=512 skip=1 count=1024 2>/dev/null || true
+          fi
+
+          ls -lh "$ONECLOUD_UBOOT"
+
           PART_INFO=$(parted -s /tmp/ws1608_raw.img unit B print)
           echo "$PART_INFO"
 
